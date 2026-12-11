@@ -1,16 +1,21 @@
 """Small TCP relay for the existing client-simulated valley."""
 import argparse
 import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import mimetypes
 import math
 import os
 from pathlib import Path
 import re
 import signal
+import shutil
 import socketserver
 from collections import deque
+from contextlib import ExitStack
 from datetime import datetime, timezone
 import threading
 import time
+from urllib.parse import unquote, urlsplit
 import urllib.request
 
 VERSION = 1
@@ -93,7 +98,7 @@ class Relay(socketserver.ThreadingTCPServer):
         return token, name
 
     def exchange(self, message):
-        if message["version"] != VERSION:
+        if not isinstance(message, dict) or message.get("version") != VERSION:
             raise ValueError("incompatible game protocol")
         if message["kind"] == "health":
             return {"build": self.build, "commit": self.commit}
@@ -183,6 +188,105 @@ class Handler(socketserver.StreamRequestHandler):
             pass
 
 
+class BrowserServer(ThreadingHTTPServer):
+    # Drain bounded requests before the relay snapshots shared player state.
+    daemon_threads = False
+
+    def __init__(self, port, relay, web, assets):
+        self.relay = relay
+        self.web = web
+        self.assets = assets
+        super().__init__(("127.0.0.1", port), BrowserHandler)
+
+
+class BrowserHandler(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(3)
+
+    def log_message(self, *_):
+        pass
+
+    def headers_for(self, status, content_type, size, compressed=False):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(size))
+        if content_type == "application/wasm":
+            self.send_header("Vary", "Accept-Encoding")
+        if compressed:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+
+    def respond(self, status, content_type, body):
+        self.headers_for(status, content_type, len(body))
+        self.wfile.write(body)
+
+    def do_POST(self):
+        if self.path != "/game":
+            self.send_error(404)
+            return
+        if (self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"
+                or self.headers.get_content_type() != "application/json"):
+            self.send_error(403)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= MAX_FRAME:
+                self.send_error(413)
+                return
+            reply = self.server.relay.exchange(json.loads(self.rfile.read(length)))
+        except (ValueError, TypeError, KeyError, OverflowError) as error:
+            reply = {"error": str(error) if type(error) is ValueError else "invalid request"}
+        except OSError:
+            return
+        self.respond(200, "application/json", json.dumps(reply, allow_nan=False).encode())
+
+    def do_GET(self):
+        path = unquote(urlsplit(self.path).path)
+        root = self.server.web
+        deployment = self.server.relay.deployment
+        commit = None
+        if deployment and path == "/":
+            commit = self.server.relay.commit
+            if re.fullmatch(r"[0-9a-f]{40}", commit):
+                root = deployment.parent / "releases" / commit / "web"
+        elif deployment and path.startswith("/build/"):
+            match = re.fullmatch(r"/build/([0-9a-f]{40})/(.+)", path)
+            if not match:
+                self.send_error(404)
+                return
+            root = deployment.parent / "releases" / match[1] / "web"
+            path = match[2]
+        if path.startswith("/assets/"):
+            root = self.server.assets
+            path = path.removeprefix("/assets/")
+        if not root:
+            self.send_error(404)
+            return
+        root = root.resolve()
+        file = (root / (path.lstrip("/") or "index.html")).resolve()
+        if root not in file.parents or not file.is_file():
+            self.send_error(404)
+            return
+        if commit and path == "/":
+            html = file.read_bytes().replace(
+                b"./quillnblade.js", f"/build/{commit}/quillnblade.js".encode())
+            self.respond(200, "text/html; charset=utf-8", html)
+            return
+        kind = "application/wasm" if file.suffix == ".wasm" else mimetypes.guess_type(file)[0]
+        gzip_file = file.with_suffix(file.suffix + ".gz")
+        encodings = [item.strip() for item in self.headers.get("Accept-Encoding", "").split(",")]
+        compressed = file.suffix == ".wasm" and "gzip" in encodings and gzip_file.is_file()
+        if compressed:
+            file = gzip_file
+        with file.open("rb") as content:
+            self.headers_for(200, kind or "application/octet-stream", file.stat().st_size,
+                             compressed)
+            shutil.copyfileobj(content, self.wfile)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--bind", default="127.0.0.1")
@@ -191,6 +295,9 @@ def main():
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--commit", required=True)
     parser.add_argument("--deployment", type=Path)
+    parser.add_argument("--web-port", type=int)
+    parser.add_argument("--web", type=Path)
+    parser.add_argument("--assets", type=Path)
     args = parser.parse_args()
     stop = threading.Event()
     with Relay((args.bind, args.port), args.state, args.config, args.commit, args.deployment) as relay:
@@ -201,13 +308,21 @@ def main():
         signal.signal(signal.SIGINT, shutdown)
         relay.timeout = 0.1
         relay.service_actions()
-        print(f"Listening on {relay.server_address}; commit {args.commit}", flush=True)
-        next_refresh = time.monotonic() + 1
-        while not stop.is_set():
-            relay.handle_request()
-            if time.monotonic() >= next_refresh:
-                relay.service_actions()
-                next_refresh = time.monotonic() + 1
+        with ExitStack() as cleanup:
+            if args.web_port is not None:
+                browser = cleanup.enter_context(BrowserServer(args.web_port, relay, args.web, args.assets))
+                worker = threading.Thread(target=browser.serve_forever, kwargs={"poll_interval": 0.05})
+                worker.start()
+                cleanup.callback(worker.join)
+                cleanup.callback(browser.shutdown)
+                print(f"Browser listening on {browser.server_address}", flush=True)
+            print(f"Listening on {relay.server_address}; commit {args.commit}", flush=True)
+            next_refresh = time.monotonic() + 1
+            while not stop.is_set():
+                relay.handle_request()
+                if time.monotonic() >= next_refresh:
+                    relay.service_actions()
+                    next_refresh = time.monotonic() + 1
         # Drain requests before snapshotting to prevent writes after the snapshot.
         relay.server_close()
         replace_json(args.state, {"version": VERSION, "players": relay.players})

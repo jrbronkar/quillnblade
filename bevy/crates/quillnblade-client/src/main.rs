@@ -25,6 +25,12 @@ fn main() {
                     primary_window: Some(Window {
                         title: "Quill & Blade — QUILL VIEW (2D) | [TAB] Flip | [WASD] Move".into(),
                         resolution: WindowResolution::new(1280, 720),
+                        #[cfg(target_arch = "wasm32")]
+                        canvas: Some("#game".into()),
+                        #[cfg(target_arch = "wasm32")]
+                        fit_canvas_to_parent: true,
+                        #[cfg(target_arch = "wasm32")]
+                        prevent_default_event_handling: true,
                         ..default()
                     }),
                     ..default()
@@ -33,7 +39,7 @@ fn main() {
                     // Resolve workspace-root `assets/` cleanly whether launched via `cargo run`
                     // from workspace root or from `crates/quillnblade-client`.
                     file_path: resolve_assets_path(),
-                    watch_for_changes_override: Some(true),
+                    watch_for_changes_override: Some(!cfg!(target_arch = "wasm32")),
                     ..default()
                 }),
         )
@@ -54,6 +60,7 @@ fn main() {
         .run();
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn resolve_assets_path() -> String {
     if let Ok(path) = std::env::var("QNB_ASSETS") {
         return path;
@@ -62,4 +69,9 @@ fn resolve_assets_path() -> String {
         .join("../..")
         .join("assets");
     workspace_assets.to_string_lossy().into_owned()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn resolve_assets_path() -> String {
+    "assets".into()
 }

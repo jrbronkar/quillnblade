@@ -1,5 +1,34 @@
 # Collaborative play and development
 
+## Play from a link
+
+Friends connect to your tailnet, open the host's private HTTPS URL in a desktop browser with WebGPU enabled, enter a display name, and click Play. The page downloads the Bevy client, so players can join with Tailscale and their browser. Browser and desktop clients share the same valley. A browser keeps its session ID locally and can recover its last synchronized position when returning with the same name.
+
+After the reviewed build is deployed, keep the host supervisor's default loopback HTTP port 8080 and run:
+
+```sh
+tailscale serve --bg --https=8443 http://127.0.0.1:8080
+tailscale serve status
+```
+
+Share the printed `https://<host>.<tailnet>.ts.net:8443/` URL with the allowed friends. Enable MagicDNS and HTTPS certificates if Tailscale prompts you. Restrict TCP port 8443 to the intended players in the tailnet policy. Tailscale Serve terminates HTTPS and proxies only to the loopback web endpoint. [Tailscale Serve documentation](https://tailscale.com/docs/features/tailscale-serve)
+
+The live release switches the browser entry point to the new build, and a page refresh loads the new Wasm client. Open tabs keep running their existing client and automatically reconnect to a compatible relay. Browser clients use same-origin JSON requests through HTTPS. Feedback still goes through the host, and the GitHub credential stays on the server.
+
+## Test the web client locally
+
+Install the pinned Rust toolchain's `wasm32-unknown-unknown` target and the `wasm-bindgen-cli` version listed in Cargo.lock. Build the page and start the relay from `bevy/`:
+
+```sh
+rustup target add wasm32-unknown-unknown
+sh tools/build-web.sh
+mkdir -p "$HOME/.quillnblade-web-dev"
+python3 -B tools/live_server.py --port 4778 --web-port 8081 --web target/web --assets assets \
+  --commit local --state "$HOME/.quillnblade-web-dev/players.json" --config live/config.json
+```
+
+Open `http://127.0.0.1:8081`. Try two distinct names in separate tabs to see both players. The play page needs a browser with WebGPU and a secure context. Browsers treat loopback as a secure context for local testing. Use the Tailscale HTTPS URL on friends' devices.
+
 ## Run locally
 
 From the repository root, start the relay in its own terminal and keep its state outside the checkout.
@@ -21,9 +50,9 @@ The other player appears as a teal marker. Press F2, type a report, use Enter fo
 
 For solo development, run `cargo run --locked -p quillnblade-client`. The asset watcher picks up edits to loaded files such as `assets/shaders/painterly_post.wgsl`. The relay rereads the JSON cooldown configuration each second and retains the last valid value. Use a distinct loopback port, state directory and Cargo target directory when developing alongside a hosted session.
 
-## Host on Tailscale
+## Run the live host
 
-Install Tailscale and GitHub CLI on the host. Have friends join your tailnet or share the host with them. Restrict TCP port 4777 on the host to the intended players in your Tailscale access policy. Bind to the host's Tailscale IPv4 address from `tailscale ip -4`; the default bind is loopback. No internet port forwarding is needed.
+Install Tailscale and GitHub CLI on the host. Have friends join your tailnet or share the host with them. The default binds keep both the web endpoint and the optional native connection on loopback. If friends also need direct desktop connections, restrict TCP port 4777 to them in the tailnet policy and pass the host's Tailscale IPv4 address as `--bind`.
 
 Set up GitHub main with a required PR, at least one approving review, dismissal of stale approvals, the build status check, and no bypass or force pushes. Use squash merges. The host verifies the reviewed PR for each new commit and requires a successful main build for the candidate it activates. The first run takes an explicit bootstrap SHA for the existing main tip and requires its successful build. Keep the host supervisor on a trusted checkout that you update deliberately. GitHub-hosted build jobs compile and test without deployment credentials or access to the running game.
 
@@ -32,10 +61,10 @@ Use a dedicated host account. Authenticate `gh` there for repository and Actions
 ```sh
 export QNB_GITHUB_REPO=OWNER/REPO
 export QNB_ISSUE_TOKEN_FILE=/absolute/private/issue-token
-python3 -B tools/host.py run --bind "$(tailscale ip -4)" --bootstrap REVIEWED_MAIN_SHA
+python3 -B tools/host.py run --bootstrap REVIEWED_MAIN_SHA
 ```
 
-Use `run` without the bootstrap flag after the first deployment. The supervisor polls every ten seconds between GitHub checks. The live process serves traffic during builds, downloads and review checks. `~/.quillnblade-live/deployment.json` records the active and previous commit. The client app and its assets are in `releases/<commit>/`. Friends on Apple Silicon can download that commit's `quillnblade-macos-arm64` artifact from the Actions run and extract `release.tar`. Friends can also build from the checkout. Use the following command with the host's Tailscale IP.
+Use `run` without the bootstrap flag after the first deployment. The supervisor polls every ten seconds between GitHub checks. The live process serves traffic during builds, downloads and review checks. `~/.quillnblade-live/deployment.json` records the active and previous commit. The browser client, desktop app and assets are in `releases/<commit>/`. For optional native play, friends on Apple Silicon can download that commit's `quillnblade-macos-arm64` artifact from the Actions run and extract `release.tar`. Friends can also build from the checkout. Use the following command with the host's Tailscale IP.
 
 ```sh
 sh tools/play.sh 100.x.y.z:4777 Alice /path/to/bundle/quillnblade-client

@@ -65,7 +65,9 @@ def install(repo, root, commit):
                        check=True, timeout=30)
         if (bundle / "commit").read_text().strip() != commit:
             raise ValueError("artifact commit mismatch")
-        for name in ("live_server.py", "config.json", "quillnblade-client", "assets/shaders/painterly_post.wgsl"):
+        for name in ("live_server.py", "config.json", "quillnblade-client",
+                     "assets/shaders/painterly_post.wgsl", "web/index.html",
+                     "web/quillnblade.js", "web/quillnblade_bg.wasm", "web/quillnblade_bg.wasm.gz"):
             if not (bundle / name).is_file():
                 raise ValueError(f"artifact missing {name}")
         bundle.rename(release)
@@ -123,11 +125,14 @@ class Host:
         args = self.args
         env = {key: os.environ[key] for key in ("QNB_GITHUB_REPO", "QNB_ISSUE_TOKEN_FILE")
                if key in os.environ}
-        self.server = subprocess.Popen(
-            [sys.executable, "-I", str(bundle / "live_server.py"), "--bind", args.bind,
-             "--port", str(args.port), "--state", str(self.root / "players.json"),
-             "--config", str(self.root / "config.json"), "--deployment", str(self.status),
-             "--commit", bundle.name], cwd=self.root, env=env)
+        argv = [sys.executable, "-I", str(bundle / "live_server.py"), "--bind", args.bind,
+                "--port", str(args.port), "--state", str(self.root / "players.json"),
+                "--config", str(self.root / "config.json"), "--deployment", str(self.status),
+                "--commit", bundle.name]
+        if args.web_port is not None:
+            argv.extend(["--web-port", str(args.web_port), "--web", str(bundle / "web"),
+                         "--assets", str(self.root / "assets")])
+        self.server = subprocess.Popen(argv, cwd=self.root, env=env)
         deadline = time.monotonic() + 4
         while time.monotonic() < deadline:
             if self.server.poll() is not None:
@@ -211,6 +216,7 @@ def main():
     run.add_argument("--repo", default=os.environ.get("QNB_GITHUB_REPO"), required=not os.environ.get("QNB_GITHUB_REPO"))
     run.add_argument("--bind", default="127.0.0.1")
     run.add_argument("--port", type=int, default=4777)
+    run.add_argument("--web-port", type=int, default=8080)
     run.add_argument("--bootstrap")
     sub.add_parser("rollback")
     sub.add_parser("resume")

@@ -1,6 +1,9 @@
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::{self, BufRead, BufReader, Read, Write};
+#[cfg(not(target_arch = "wasm32"))]
 use std::net::{SocketAddr, TcpStream};
 use std::sync::{Arc, Mutex, mpsc};
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
 
 use bevy::input::ButtonState;
@@ -11,6 +14,38 @@ use quillnblade_core::PlayerState;
 use serde_json::{Value, json};
 
 use crate::camera::PlayerRig;
+
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::prelude::*;
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen(module = "/web/session.js")]
+extern "C" {
+    #[wasm_bindgen(js_name = playerName)]
+    fn player_name() -> String;
+    #[wasm_bindgen(js_name = playerSession)]
+    fn player_session() -> String;
+    #[wasm_bindgen(catch, js_name = sendGameRequest)]
+    async fn send_game_request(body: String, timeout_ms: u32) -> Result<JsValue, JsValue>;
+    async fn delay(ms: u32);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn spawn_network(task: impl Future<Output = ()> + Send + 'static) {
+    std::thread::spawn(move || bevy::tasks::block_on(task));
+}
+
+#[cfg(target_arch = "wasm32")]
+fn spawn_network(task: impl Future<Output = ()> + 'static) {
+    wasm_bindgen_futures::spawn_local(task);
+}
+
+async fn wait_for_poll() {
+    #[cfg(not(target_arch = "wasm32"))]
+    std::thread::sleep(Duration::from_millis(100));
+    #[cfg(target_arch = "wasm32")]
+    delay(100).await;
+}
 
 pub struct LivePlugin;
 
@@ -35,35 +70,41 @@ struct Peer(u32);
 
 #[derive(Clone)]
 struct Host {
+    #[cfg(not(target_arch = "wasm32"))]
     address: SocketAddr,
     name: String,
     session: String,
 }
 
 impl Host {
-    fn request(&self, kind: &str, mut data: Value) -> Result<Value, String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn load() -> Option<Self> {
+        let address = std::env::var("QNB_SERVER").ok()?;
+        Some(Self {
+            address: address
+                .parse()
+                .expect("QNB_SERVER must be an IP address and port"),
+            name: std::env::var("QNB_PLAYER").expect("set QNB_PLAYER to a display name"),
+            session: std::env::var("QNB_SESSION")
+                .expect("set QNB_SESSION to a private random session ID"),
+        })
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn load() -> Option<Self> {
+        Some(Self {
+            name: player_name(),
+            session: player_session(),
+        })
+    }
+
+    async fn request(&self, kind: &str, mut data: Value) -> Result<Value, String> {
         data["kind"] = json!(kind);
         data["version"] = json!(1);
         data["session"] = json!(self.session);
         data["name"] = json!(self.name);
-        let exchange = || -> io::Result<Value> {
-            let timeout = Duration::from_millis(600);
-            let mut stream = TcpStream::connect_timeout(&self.address, timeout)?;
-            stream.set_write_timeout(Some(timeout))?;
-            stream.set_read_timeout(Some(if kind == "feedback" {
-                Duration::from_secs(8)
-            } else {
-                timeout
-            }))?;
-            serde_json::to_writer(&mut stream, &data)?;
-            stream.write_all(b"\n")?;
-            let mut response = String::new();
-            BufReader::new(stream)
-                .take(65536)
-                .read_line(&mut response)?;
-            Ok(serde_json::from_str(&response)?)
-        };
-        let response = exchange().map_err(|_| {
+        let timeout = if kind == "feedback" { 8000 } else { 1000 };
+        let response = self.exchange(&data, timeout).await.map_err(|_| {
             if kind == "feedback" {
                 "No response from host. Check GitHub before retrying.".to_owned()
             } else {
@@ -74,6 +115,30 @@ impl Host {
             Some(error) => Err(error.to_owned()),
             None => Ok(response),
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn exchange(&self, data: &Value, timeout_ms: u32) -> io::Result<Value> {
+        let timeout = Duration::from_millis(600);
+        let mut stream = TcpStream::connect_timeout(&self.address, timeout)?;
+        stream.set_write_timeout(Some(timeout))?;
+        stream.set_read_timeout(Some(Duration::from_millis(u64::from(timeout_ms))))?;
+        serde_json::to_writer(&mut stream, data)?;
+        stream.write_all(b"\n")?;
+        let mut response = String::new();
+        BufReader::new(stream)
+            .take(65536)
+            .read_line(&mut response)?;
+        Ok(serde_json::from_str(&response)?)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    async fn exchange(&self, data: &Value, timeout_ms: u32) -> Result<Value, ()> {
+        let response = send_game_request(data.to_string(), timeout_ms)
+            .await
+            .map_err(|_| ())?;
+        let text = response.as_string().ok_or(())?;
+        serde_json::from_str(&text).map_err(|_| ())
     }
 }
 
@@ -98,11 +163,11 @@ impl Connection {
         let worker_position = position.clone();
         let worker_host = host.clone();
         let (tx, events) = mpsc::sync_channel(2);
-        std::thread::spawn(move || {
+        spawn_network(async move {
             let mut joined = false;
             loop {
                 if !joined {
-                    if let Ok(reply) = worker_host.request("join", json!({})) {
+                    if let Ok(reply) = worker_host.request("join", json!({})).await {
                         if let Ok(player) = serde_json::from_value(reply["player"].clone()) {
                             if tx.send(NetworkEvent::Restore(player)).is_err() {
                                 break;
@@ -113,18 +178,24 @@ impl Connection {
                 } else {
                     let player = worker_position.lock().unwrap().clone();
                     if let Some(player) = player {
-                        if let Ok(reply) = worker_host.request("update", json!(player)) {
+                        if let Ok(reply) = worker_host.request("update", json!(player)).await {
                             if let Ok(peers) = serde_json::from_value(reply["peers"].clone()) {
-                                if tx.send(NetworkEvent::Peers(peers)).is_err() {
+                                if matches!(
+                                    tx.try_send(NetworkEvent::Peers(peers)),
+                                    Err(mpsc::TrySendError::Disconnected(_))
+                                ) {
                                     break;
                                 }
                             }
-                        } else if tx.send(NetworkEvent::Disconnected).is_err() {
+                        } else if matches!(
+                            tx.try_send(NetworkEvent::Disconnected),
+                            Err(mpsc::TrySendError::Disconnected(_))
+                        ) {
                             break;
                         }
                     }
                 }
-                std::thread::sleep(Duration::from_millis(100));
+                wait_for_poll().await;
             }
         });
         let (feedback_tx, feedback_rx) = mpsc::channel();
@@ -140,15 +211,7 @@ impl Connection {
 
 impl Plugin for LivePlugin {
     fn build(&self, app: &mut App) {
-        if let Ok(address) = std::env::var("QNB_SERVER") {
-            let host = Host {
-                address: address
-                    .parse()
-                    .expect("QNB_SERVER must be an IP address and port"),
-                name: std::env::var("QNB_PLAYER").expect("set QNB_PLAYER to a display name"),
-                session: std::env::var("QNB_SESSION")
-                    .expect("set QNB_SESSION to a private random session ID"),
-            };
+        if let Some(host) = Host::load() {
             app.insert_resource(Connection::start(host));
         }
         app.init_resource::<Feedback>()
@@ -180,7 +243,7 @@ fn setup(mut commands: Commands) {
             Visibility::Hidden,
         ))
         .with_children(|panel| {
-            panel.spawn(Text::new("Send feedback · F2 to close"));
+            panel.spawn(Text::new("Send feedback | F2 to close"));
             panel
                 .spawn((
                     Node {
@@ -282,14 +345,17 @@ fn feedback_ui(
                 let text = feedback.draft.clone();
                 feedback.pending = true;
                 feedback.status = "Submitting…".into();
-                std::thread::spawn(move || {
-                    let _ = tx.send(host.request(
-                        "feedback",
-                        json!({
-                            "text": text,
-                            "client_commit": option_env!("QNB_BUILD_COMMIT").unwrap_or("local"),
-                        }),
-                    ));
+                spawn_network(async move {
+                    let _ = tx.send(
+                        host.request(
+                            "feedback",
+                            json!({
+                                "text": text,
+                                "client_commit": option_env!("QNB_BUILD_COMMIT").unwrap_or("local"),
+                            }),
+                        )
+                        .await,
+                    );
                 });
             }
             Some(_) => feedback.status = "Enter a report first.".into(),
@@ -315,7 +381,8 @@ fn sync_players(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut appearance: Local<Option<(Handle<Mesh>, Handle<StandardMaterial>)>>,
-    mut last_sync: Local<Option<std::time::Instant>>,
+    mut last_sync: Local<Option<f64>>,
+    time: Res<Time<Real>>,
 ) {
     let Some(net) = net else { return };
     let mut latest = None;
@@ -327,11 +394,11 @@ fn sync_players(
                 rig.target_scope = state.active_scope;
             }
             NetworkEvent::Peers(peers) => {
-                *last_sync = Some(std::time::Instant::now());
+                *last_sync = Some(time.elapsed_secs_f64());
                 latest = Some(peers);
             }
             NetworkEvent::Disconnected => {
-                if last_sync.is_some_and(|last| last.elapsed() > Duration::from_secs(3)) {
+                if last_sync.is_some_and(|last| time.elapsed_secs_f64() - last > 3.0) {
                     latest = Some(Vec::new());
                 }
             }

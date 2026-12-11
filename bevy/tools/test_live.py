@@ -1,4 +1,5 @@
 """Loopback integration coverage for deploy, feedback and two active sessions."""
+import gzip
 import json
 from pathlib import Path
 import shutil
@@ -8,10 +9,12 @@ import threading
 import time
 from types import SimpleNamespace
 import unittest
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 from unittest.mock import patch
 
 import host
-from live_server import Relay
+from live_server import BrowserServer, Relay
 
 HERE = Path(__file__).resolve().parent
 FIRST, SECOND, THIRD, FAILED = (digit * 40 for digit in "abcd")
@@ -63,6 +66,80 @@ class LiveTest(unittest.TestCase):
                     relay.shutdown()
                     worker.join()
 
+    def test_browser_shares_the_native_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "index.html").write_text("browser lobby")
+            (root / "client.wasm").write_bytes(b"wasm")
+            (root / "client.wasm.gz").write_bytes(gzip.compress(b"wasm"))
+            with Relay(("127.0.0.1", 0), root / "players", root / "config", FIRST) as relay:
+                with BrowserServer(0, relay, root, root) as browser:
+                    native = threading.Thread(target=relay.serve_forever)
+                    http = threading.Thread(target=browser.serve_forever)
+                    native.start()
+                    http.start()
+                    url = f"http://127.0.0.1:{browser.server_port}"
+                    try:
+                        port = relay.server_address[1]
+                        update(port, 1)
+                        with urlopen(url, timeout=1) as response:
+                            self.assertEqual(response.read(), b"browser lobby")
+                        with urlopen(url + "/client.wasm", timeout=1) as response:
+                            self.assertEqual(response.headers["Content-Type"], "application/wasm")
+                        bundle_request = Request(url + "/client.wasm", headers={"Accept-Encoding": "gzip"})
+                        with urlopen(bundle_request, timeout=1) as response:
+                            self.assertEqual(response.headers["Content-Encoding"], "gzip")
+                            self.assertEqual(gzip.decompress(response.read()), b"wasm")
+                        with self.assertRaises(HTTPError) as error:
+                            urlopen(url + "/../../etc/passwd", timeout=1)
+                        self.assertEqual(error.exception.code, 404)
+                        payload = json.dumps({"kind": "update", "version": 1, "session": "2" * 32,
+                                              "name": "Web player", "position": [20, 2, 3],
+                                              "yaw": 1.2, "active_scope": "Quill"}).encode()
+                        browser_request = Request(url + "/game", payload,
+                                                  {"Content-Type": "application/json"})
+                        with urlopen(browser_request, timeout=1) as response:
+                            self.assertEqual(json.load(response)["peers"][0]["name"], "Player 1")
+                        self.assertEqual(update(port, 1)["peers"][0]["name"], "Web player")
+                        browser_request.add_header("Sec-Fetch-Site", "cross-site")
+                        with self.assertRaises(HTTPError) as error:
+                            urlopen(browser_request, timeout=1)
+                        self.assertEqual(error.exception.code, 403)
+                    finally:
+                        browser.shutdown()
+                        relay.shutdown()
+                        http.join()
+                        native.join()
+
+    def test_browser_files_stay_versioned_during_a_deploy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            deployment = root / "deployment.json"
+            for commit in (FIRST, SECOND):
+                web = root / "releases" / commit / "web"
+                web.mkdir(parents=True)
+                (web / "index.html").write_text('<script>import("./quillnblade.js")</script>')
+                (web / "quillnblade.js").write_text(commit)
+            deployment.write_text(json.dumps({"current": FIRST}))
+            with Relay(("127.0.0.1", 0), root / "players", root / "config", FIRST,
+                       deployment) as relay:
+                with BrowserServer(0, relay, None, None) as browser:
+                    worker = threading.Thread(target=browser.serve_forever)
+                    worker.start()
+                    url = f"http://127.0.0.1:{browser.server_port}"
+                    try:
+                        with urlopen(url, timeout=1) as response:
+                            self.assertIn(f"/build/{FIRST}/quillnblade.js".encode(), response.read())
+                        deployment.write_text(json.dumps({"current": SECOND}))
+                        relay.service_actions()
+                        with urlopen(url, timeout=1) as response:
+                            self.assertIn(f"/build/{SECOND}/quillnblade.js".encode(), response.read())
+                        with urlopen(f"{url}/build/{FIRST}/quillnblade.js", timeout=1) as response:
+                            self.assertEqual(response.read(), FIRST.encode())
+                    finally:
+                        browser.shutdown()
+                        worker.join()
+
     def test_unreviewed_commit_never_reaches_install(self):
         with tempfile.TemporaryDirectory() as directory:
             instance = host.Host(SimpleNamespace(root=Path(directory), repo="test/game"))
@@ -82,7 +159,7 @@ class LiveTest(unittest.TestCase):
                 reserve.bind(("127.0.0.1", 0))
                 port = reserve.getsockname()[1]
             instance = host.Host(SimpleNamespace(root=root, port=port, bind="127.0.0.1",
-                                                 repo="test/game"))
+                                                 repo="test/game", web_port=None))
             for commit in (FIRST, SECOND, THIRD):
                 bundle = instance.bundle(commit)
                 (bundle / "assets").mkdir(parents=True)

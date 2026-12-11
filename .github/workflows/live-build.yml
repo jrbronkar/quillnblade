@@ -21,13 +21,23 @@ jobs:
           persist-credentials: false
       - run: cargo test --workspace --locked
       - run: python3 -B tools/test_live.py
-      - name: Package tested Apple Silicon build
+      - name: Build the browser client
+        run: |
+          rustup target add wasm32-unknown-unknown
+          version="$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/"/, ""); print $3; exit}' Cargo.lock)"
+          archive="wasm-bindgen-$version-aarch64-apple-darwin"
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/wasm-bindgen.tgz" \
+            "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$version/$archive.tar.gz"
+          tar -xf "$RUNNER_TEMP/wasm-bindgen.tgz" -C "$RUNNER_TEMP"
+          QNB_BUILD_COMMIT="$GITHUB_SHA" WASM_BINDGEN="$RUNNER_TEMP/$archive/wasm-bindgen" \
+            sh tools/build-web.sh target/web
+      - name: Package tested desktop and browser builds
         if: github.event_name == 'push'
         run: |
           QNB_BUILD_COMMIT="$GITHUB_SHA" cargo build --locked -p quillnblade-client
           mkdir bundle
           cp target/debug/quillnblade-client tools/live_server.py live/config.json bundle/
-          cp -R assets bundle/
+          cp -R assets target/web bundle/
           printf '%s\n' "$GITHUB_SHA" > bundle/commit
           tar -cf release.tar bundle
       - uses: actions/upload-artifact@v4

@@ -64,7 +64,7 @@ fn attach_viewmodel_to_camera(
     });
     let steel_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(0.74, 0.78, 0.84),
-        metallic: 0.88,
+        metallic: 0.48,
         perceptual_roughness: 0.28,
         ..default()
     });
@@ -100,8 +100,12 @@ fn attach_viewmodel_to_camera(
         .with_children(|root| {
             // === LEFT HAND: OFF-HAND TORCH (matching concept art framing) ===
             root.spawn((
-                Transform::from_xyz(-0.46, -0.34, -0.78)
-                    .with_rotation(Quat::from_euler(EulerRot::YXZ, 0.08, 0.08, -0.06)),
+                Transform::from_xyz(-0.705, -0.29, -0.78).with_rotation(Quat::from_euler(
+                    EulerRot::YXZ,
+                    0.08,
+                    0.08,
+                    -0.06,
+                )),
                 Visibility::Inherited,
                 TorchHoldPivot,
             ))
@@ -118,6 +122,21 @@ fn attach_viewmodel_to_camera(
                     MeshMaterial3d(gauntlet_mat.clone()),
                     Transform::from_xyz(0.0, -0.18, 0.01),
                 ));
+                let [r, g, b, _] = crate::pixel_art::OCHRE;
+                let cloth = materials.add(Color::srgb_u8(r, g, b));
+                torch.spawn((
+                    Mesh3d(meshes.add(Cylinder::new(0.065, 0.08))),
+                    MeshMaterial3d(cloth),
+                    Transform::from_xyz(0., -0.22, 0.015),
+                ));
+                for side in [-1., 1.] {
+                    torch.spawn((
+                        Mesh3d(meshes.add(Cuboid::new(0.018, 0.18, 0.06))),
+                        MeshMaterial3d(brass_mat.clone()),
+                        Transform::from_xyz(side * 0.06, 0.27, 0.)
+                            .with_rotation(Quat::from_rotation_z(-side * 0.26)),
+                    ));
+                }
                 // Iron torch collar & brazier head
                 torch.spawn((
                     Mesh3d(meshes.add(Cylinder::new(0.052, 0.14))),
@@ -140,7 +159,7 @@ fn attach_viewmodel_to_camera(
                 torch.spawn((
                     Mesh3d(meshes.add(Cone::new(0.038, 0.17))),
                     MeshMaterial3d(inner_flame_mat),
-                    Transform::from_xyz(0.0, 0.39, 0.01),
+                    Transform::from_xyz(0.0, 0.39, 0.054),
                     TorchFlameMesh { is_inner: true },
                 ));
                 // Dynamic warm flickering torchlight illuminating the dark 3D valley!
@@ -159,8 +178,12 @@ fn attach_viewmodel_to_camera(
 
             // === RIGHT HAND: DARK-FANTASY STEEL BROADSWORD ===
             root.spawn((
-                Transform::from_xyz(0.48, -0.38, -0.76)
-                    .with_rotation(Quat::from_euler(EulerRot::YXZ, -0.14, 0.04, 0.09)),
+                Transform::from_xyz(0.61, -0.28, -0.76).with_rotation(Quat::from_euler(
+                    EulerRot::YXZ,
+                    -0.14,
+                    0.04,
+                    0.09,
+                )),
                 Visibility::Inherited,
                 BladeHoldPivot,
             ))
@@ -177,6 +200,15 @@ fn attach_viewmodel_to_camera(
                     MeshMaterial3d(leather_mat),
                     Transform::from_xyz(0.0, -0.10, 0.0),
                 ));
+                let wrap = meshes.add(Torus::new(0.021, 0.028));
+                for i in 0..7 {
+                    blade.spawn((
+                        Mesh3d(wrap.clone()),
+                        MeshMaterial3d(iron_mat.clone()),
+                        Transform::from_xyz(0., -0.18 + i as f32 * 0.027, 0.)
+                            .with_rotation(Quat::from_rotation_z(0.22)),
+                    ));
+                }
                 // Gripping hand
                 blade.spawn((
                     Mesh3d(meshes.add(Cuboid::new(0.095, 0.11, 0.095))),
@@ -189,17 +221,10 @@ fn attach_viewmodel_to_camera(
                     MeshMaterial3d(brass_mat),
                     Transform::from_xyz(0.0, 0.02, 0.0),
                 ));
-                // Main beveled steel blade rising tall along right edge (echoing concept art!)
                 blade.spawn((
-                    Mesh3d(meshes.add(Cuboid::new(0.056, 0.86, 0.016))),
-                    MeshMaterial3d(steel_mat.clone()),
-                    Transform::from_xyz(0.0, 0.46, 0.0),
-                ));
-                // Tapered sword tip
-                blade.spawn((
-                    Mesh3d(meshes.add(Cone::new(0.032, 0.16))),
+                    Mesh3d(meshes.add(faceted_blade())),
                     MeshMaterial3d(steel_mat),
-                    Transform::from_xyz(0.0, 0.96, 0.0).with_scale(Vec3::new(1.0, 1.0, 0.35)),
+                    Transform::from_xyz(0., 0.035, 0.),
                 ));
             });
         });
@@ -213,22 +238,33 @@ fn animate_viewmodel_and_torch(
     mut torch_light_q: Query<&mut PointLight, With<TorchLight>>,
     mut flame_q: Query<
         (&TorchFlameMesh, &mut Transform),
-        (Without<FirstPersonViewmodel>, Without<BladeHoldPivot>, Without<TorchHoldPivot>),
+        (
+            Without<FirstPersonViewmodel>,
+            Without<BladeHoldPivot>,
+            Without<TorchHoldPivot>,
+        ),
     >,
     mut blade_q: Query<
         &mut Transform,
-        (With<BladeHoldPivot>, Without<FirstPersonViewmodel>, Without<TorchHoldPivot>),
+        (
+            With<BladeHoldPivot>,
+            Without<FirstPersonViewmodel>,
+            Without<TorchHoldPivot>,
+        ),
     >,
     mut torch_q: Query<
         &mut Transform,
-        (With<TorchHoldPivot>, Without<FirstPersonViewmodel>, Without<BladeHoldPivot>),
+        (
+            With<TorchHoldPivot>,
+            Without<FirstPersonViewmodel>,
+            Without<BladeHoldPivot>,
+        ),
     >,
 ) {
     let t = time.elapsed_secs();
-    let s = rig.eased_dive();
 
     // Smoothly raise the torch & blade from below frame during the second half of the 3D dive
-    let raise_t = ((s - 0.42) / 0.58).clamp(0.0, 1.0);
+    let raise_t = rig.handoff();
     let raise_smooth = raise_t * raise_t * (3.0 - 2.0 * raise_t);
 
     if let Ok((mut root_tf, mut vis)) = root_q.single_mut() {
@@ -255,10 +291,7 @@ fn animate_viewmodel_and_torch(
     }
 
     // Organic flickering warm torchlight (ignites smoothly as you dive into 3D Blade View!)
-    let flicker = 1.0
-        + (t * 13.7).sin() * 0.09
-        + (t * 23.1).cos() * 0.06
-        + (t * 7.3).sin() * 0.05;
+    let flicker = 1.0 + (t * 13.7).sin() * 0.09 + (t * 23.1).cos() * 0.06 + (t * 7.3).sin() * 0.05;
 
     if let Ok(mut light) = torch_light_q.single_mut() {
         light.intensity = 95_000.0 * raise_smooth * flicker;
@@ -280,4 +313,34 @@ fn animate_viewmodel_and_torch(
         let sway = (t * 2.1).cos() * 0.016;
         torch_tf.rotation = Quat::from_euler(EulerRot::YXZ, 0.08, 0.08 + sway, -0.06);
     }
+}
+
+// A raised central ridge catches the torchlight on one face at a time.
+fn faceted_blade() -> Mesh {
+    use bevy::{asset::RenderAssetUsages, mesh::PrimitiveTopology};
+    let section = |y: f32, w: f32, d: f32| [[-w, y, 0.], [0., y, d], [w, y, 0.], [0., y, -d]];
+    let base = section(0., 0.042_f32, 0.012);
+    let shoulder = section(0.49, 0.027, 0.009);
+    let mut vertices = Vec::new();
+    for i in 0..4 {
+        let j = (i + 1) % 4;
+        vertices.extend([
+            base[i],
+            base[j],
+            shoulder[j],
+            base[i],
+            shoulder[j],
+            shoulder[i],
+            shoulder[i],
+            shoulder[j],
+            [0., 0.63, 0.],
+        ]);
+    }
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vertices);
+    mesh.compute_flat_normals();
+    mesh
 }

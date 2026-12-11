@@ -64,7 +64,6 @@ impl Plugin for WorldRenderPlugin {
 
 /// Subtle backward tilt only for flat sprite cards (pines/hero) in 2D Quill View.
 const QUILL_CARD_TILT: f32 = -0.35;
-const HERO_SPRITE_TILT: f32 = -0.58;
 
 fn spawn_valley_world(
     mut commands: Commands,
@@ -103,14 +102,12 @@ fn spawn_valley_world(
     commands.spawn((
         Mesh3d(meshes.add(Rectangle::new(1.0, 1.0))),
         MeshMaterial3d(art.hero_frames[0].clone()),
-        Transform::from_translation(Vec3::from_array(world.spawn_pos) + Vec3::Y * 1.15)
-            .with_rotation(Quat::from_rotation_x(HERO_SPRITE_TILT))
-            .with_scale(hero_scale),
+        crate::camera::hero_card(Vec3::from_array(world.spawn_pos), false, hero_scale),
         Visibility::Visible,
         PlayerAvatar {
             base_scale: hero_scale,
             facing_left: false,
-            anim_frame: 0,
+            clip: default(),
         },
     ));
     commands.spawn((
@@ -171,8 +168,11 @@ fn spawn_valley_world(
 
         commands
             .spawn((
-                Transform::from_translation(pos)
-                    .with_scale(Vec3::new(base_scale.x, base_scale.y, base_scale.z * 0.42)),
+                Transform::from_translation(pos).with_scale(Vec3::new(
+                    base_scale.x,
+                    base_scale.y,
+                    base_scale.z * 0.42,
+                )),
                 Visibility::Visible,
                 DepthExtrudeMorph {
                     base_scale,
@@ -291,6 +291,35 @@ fn spawn_valley_world(
                             MeshMaterial3d(art.well_water.clone()),
                             Transform::from_xyz(0.0, 1.2, 0.0),
                         ));
+                        // A sunlit ridge above the roof and a hanging pail below it.
+                        let accent = |base_color: Color| StandardMaterial {
+                            base_color,
+                            emissive: base_color.to_linear() * 0.42,
+                            ..default()
+                        };
+                        let gold = materials.add(accent(Color::srgb_u8(244, 202, 96)));
+                        let [r, g, b, _] = crate::pixel_art::TEAL;
+                        let teal = materials.add(accent(Color::srgb_u8(r, g, b)));
+                        for (size, center, mat) in [
+                            ((3.32, 0.14, 0.18), (0., 4.20, 0.), gold.clone()),
+                            ((2.58, 0.15, 0.15), (0., 2.45, 0.), art.dark_timber.clone()),
+                            ((0.045, 0.57, 0.045), (0., 2.16, 0.), gold.clone()),
+                        ] {
+                            p.spawn((
+                                Mesh3d(meshes.add(Cuboid::new(size.0, size.1, size.2))),
+                                MeshMaterial3d(mat),
+                                Transform::from_xyz(center.0, center.1, center.2),
+                            ));
+                        }
+                        for (radius, height, y, mat) in
+                            [(0.24, 0.4, 1.72, teal), (0.26, 0.06, 1.90, gold)]
+                        {
+                            p.spawn((
+                                Mesh3d(meshes.add(Cylinder::new(radius, height))),
+                                MeshMaterial3d(mat),
+                                Transform::from_xyz(0., y, 0.),
+                            ));
+                        }
                         // Timber canopy posts
                         for &wx in &[-1.1, 1.1] {
                             p.spawn((
@@ -1202,10 +1231,7 @@ fn update_depth_extrude_unfold(
     }
 }
 
-fn update_scope_visibility(
-    rig: Res<PlayerRig>,
-    mut query: Query<(&ScopeTagged, &mut Visibility)>,
-) {
+fn update_scope_visibility(rig: Res<PlayerRig>, mut query: Query<(&ScopeTagged, &mut Visibility)>) {
     let t = rig.dive_t;
     for (tag, mut vis) in &mut query {
         let target = match tag.0 {
@@ -1312,7 +1338,11 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
             // Clean Stardew/Pokemon emerald meadow palette (two crisp grass tones instead of blurry noise)
             let grass_bright = Vec3::new(0.28, 0.48, 0.23);
             let grass_deep = Vec3::new(0.21, 0.39, 0.19);
-            let mut col = if patch > 0.52 { grass_bright } else { grass_deep };
+            let mut col = if patch > 0.52 {
+                grass_bright
+            } else {
+                grass_deep
+            };
 
             let forest_t = ((road_d - 20.0) / 36.0).clamp(0.0, 1.0);
             let forest_col = Vec3::new(0.13, 0.25, 0.15);
@@ -1334,9 +1364,8 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
             if road_d < 4.5 && z > -158.0 && z < 134.0 {
                 let curb = if road_d > 3.2 { 0.84 } else { 1.0 };
                 let checker = (((tile_x * 0.5) as i32 + (tile_z * 0.5) as i32) & 1) as f32;
-                let road_col = Vec3::new(0.62, 0.53, 0.38)
-                    .lerp(Vec3::new(0.68, 0.59, 0.43), checker)
-                    * curb;
+                let road_col =
+                    Vec3::new(0.62, 0.53, 0.38).lerp(Vec3::new(0.68, 0.59, 0.43), checker) * curb;
                 col = road_col;
             }
 
@@ -1344,9 +1373,8 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
             if town_d < 13.8 {
                 let border = if town_d > 12.2 { 0.78 } else { 1.0 };
                 let checker = (((tile_x * 0.5) as i32 + (tile_z * 0.5) as i32) & 1) as f32;
-                let cobble_col = Vec3::new(0.56, 0.53, 0.48)
-                    .lerp(Vec3::new(0.63, 0.60, 0.54), checker)
-                    * border;
+                let cobble_col =
+                    Vec3::new(0.56, 0.53, 0.48).lerp(Vec3::new(0.63, 0.60, 0.54), checker) * border;
                 col = cobble_col;
             }
 

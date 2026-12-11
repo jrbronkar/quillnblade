@@ -66,7 +66,20 @@ struct Status;
 #[derive(Component)]
 struct Submit;
 #[derive(Component)]
-struct Peer(u32);
+struct Peer {
+    id: u32,
+    target: Vec3,
+    yaw: f32,
+    left: bool,
+    walking_until: f64,
+    clip: crate::camera::HeroClip,
+    card: Entity,
+    model: Entity,
+}
+#[derive(Component)]
+struct CompanionCard;
+#[derive(Component)]
+struct CompanionModel;
 
 #[derive(Clone)]
 struct Host {
@@ -217,7 +230,7 @@ impl Plugin for LivePlugin {
         app.init_resource::<Feedback>()
             .add_systems(Startup, setup)
             .add_systems(PreUpdate, feedback_input.after(bevy::input::InputSystems))
-            .add_systems(Update, (sync_players, feedback_ui));
+            .add_systems(Update, ((sync_players, animate_peers).chain(), feedback_ui));
     }
 }
 
@@ -377,10 +390,10 @@ fn sync_players(
     mut commands: Commands,
     net: Option<Res<Connection>>,
     mut rig: ResMut<PlayerRig>,
-    mut markers: Query<(Entity, &Peer, &mut Transform)>,
+    mut markers: Query<(Entity, &mut Peer)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut appearance: Local<Option<(Handle<Mesh>, Handle<StandardMaterial>)>>,
+    art: Res<crate::pixel_art::PixelArtAssets>,
     mut last_sync: Local<Option<f64>>,
     time: Res<Time<Real>>,
 ) {
@@ -411,28 +424,127 @@ fn sync_players(
         rig.target_scope,
     ));
     let Some(mut peers) = latest else { return };
-    let (mesh, material) = appearance.get_or_insert_with(|| {
-        (
-            meshes.add(Capsule3d::new(0.38, 0.85)),
-            materials.add(Color::srgb(0.35, 0.75, 0.85)),
-        )
-    });
-    let transform = |peer: &PlayerState| {
-        Transform::from_translation(Vec3::from_array(peer.position) + Vec3::Y * 0.8)
-    };
-    for (entity, marker, mut current) in &mut markers {
-        if let Some(index) = peers.iter().position(|peer| peer.id == marker.0) {
-            *current = transform(&peers.swap_remove(index));
+    for (entity, mut marker) in &mut markers {
+        if let Some(index) = peers.iter().position(|p| p.id == marker.id) {
+            let peer = peers.swap_remove(index);
+            let target = Vec3::from_array(peer.position);
+            let delta = target - marker.target;
+            if delta.length_squared() > 0.0001 {
+                marker.walking_until = time.elapsed_secs_f64() + 0.22;
+            }
+            if delta.x.abs() > 0.01 {
+                marker.left = delta.x < 0.;
+            }
+            marker.target = target;
+            marker.yaw = peer.yaw;
         } else {
             commands.entity(entity).despawn();
         }
     }
     for peer in peers {
-        commands.spawn((
-            Peer(peer.id),
-            Mesh3d(mesh.clone()),
-            MeshMaterial3d(material.clone()),
-            transform(&peer),
-        ));
+        let target = Vec3::from_array(peer.position);
+        let card = commands
+            .spawn((
+                CompanionCard,
+                Mesh3d(meshes.add(Rectangle::default())),
+                MeshMaterial3d(art.companion_frames[0].clone()),
+            ))
+            .id();
+        let model = spawn_companion(&mut commands, &mut meshes, &mut materials);
+        commands
+            .spawn((
+                Peer {
+                    id: peer.id,
+                    target,
+                    yaw: peer.yaw,
+                    left: peer.yaw.sin() > 0.,
+                    walking_until: 0.,
+                    clip: default(),
+                    card,
+                    model,
+                },
+                Transform::from_translation(target),
+                Visibility::Inherited,
+            ))
+            .add_children(&[card, model]);
+    }
+}
+
+fn spawn_companion(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) -> Entity {
+    use crate::pixel_art::{OCHRE, TEAL, TUNIC};
+    let cube = meshes.add(Cuboid::default());
+    let [cloth, ink, scarf] =
+        [OCHRE, TUNIC, TEAL].map(|[r, g, b, _]| materials.add(Color::srgb_u8(r, g, b)));
+    commands
+        .spawn((CompanionModel, Transform::default(), Visibility::Hidden))
+        .with_children(|root| {
+            for (size, offset, mat) in [
+                ([0.22, 0.68, 0.30], [-0.16, 0.34, 0.], &ink),
+                ([0.22, 0.68, 0.30], [0.16, 0.34, 0.], &ink),
+                ([0.65, 0.84, 0.44], [0., 0.99, 0.], &ink),
+                ([0.78, 0.94, 0.22], [0., 1., 0.27], &cloth),
+                ([0.78, 0.18, 0.63], [0., 1.40, 0.], &scarf),
+                ([0.64, 0.52, 0.62], [0., 1.74, 0.], &cloth),
+                ([0.50, 0.12, 0.51], [0., 2.04, 0.], &cloth),
+                ([0.68, 0.09, 0.22], [0., 1.93, -0.29], &cloth),
+                ([0.43, 0.36, 0.08], [0., 1.73, -0.31], &ink),
+                ([0.40, 0.27, 0.27], [0., 1.84, 0.38], &cloth),
+            ] {
+                root.spawn((
+                    Mesh3d(cube.clone()),
+                    MeshMaterial3d(mat.clone()),
+                    Transform::from_translation(offset.into()).with_scale(size.into()),
+                ));
+            }
+        })
+        .id()
+}
+
+fn animate_peers(
+    time: Res<Time<Real>>,
+    rig: Res<PlayerRig>,
+    art: Res<crate::pixel_art::PixelArtAssets>,
+    mut peers: Query<(&mut Peer, &mut Transform)>,
+    mut cards: Query<
+        (
+            &mut Transform,
+            &mut Visibility,
+            &mut MeshMaterial3d<StandardMaterial>,
+        ),
+        (With<CompanionCard>, Without<Peer>),
+    >,
+    mut models: Query<
+        (&mut Transform, &mut Visibility),
+        (With<CompanionModel>, Without<Peer>, Without<CompanionCard>),
+    >,
+) {
+    for (mut peer, mut root) in &mut peers {
+        root.translation = root
+            .translation
+            .lerp(peer.target, 1. - (-22. * time.delta_secs()).exp());
+        let walking = time.elapsed_secs_f64() < peer.walking_until;
+        let frame = peer.clip.frame(time.delta_secs(), walking);
+        let flat = rig.dive_t < 0.64;
+        if let Ok((mut tf, mut vis, mut mat)) = cards.get_mut(peer.card) {
+            *vis = if flat {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
+            *tf = crate::camera::hero_card(Vec3::ZERO, peer.left, Vec3::new(2.2, 2.75, 1.));
+            mat.0 = art.companion_frames[frame].clone();
+        }
+        if let Ok((mut tf, mut vis)) = models.get_mut(peer.model) {
+            *vis = if flat {
+                Visibility::Hidden
+            } else {
+                Visibility::Inherited
+            };
+            tf.rotation = Quat::from_rotation_y(peer.yaw);
+        }
     }
 }

@@ -5,11 +5,12 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 /// Shared nearest-neighbor 16-bit pixel-art textures & materials used seamlessly across
 /// BOTH 2D Quill View (flat pixel facades) and 3D Blade View (unfolded 3D architecture),
-/// plus the 4-frame side-profile hooded traveler sprite.
+/// plus the 12-frame side-profile hooded traveler sprite.
 #[derive(Resource)]
 pub struct PixelArtAssets {
-    /// 4-frame side-profile hooded traveler sprites (idle, stride A, pass, stride B), facing East (+X).
-    pub hero_frames: [Handle<StandardMaterial>; 4],
+    /// 12-frame side-profile hooded traveler sprites (five idle, seven walking), facing East (+X).
+    pub companion_frames: [Handle<StandardMaterial>; 12],
+    pub hero_frames: [Handle<StandardMaterial>; 12],
     /// Lit PBR pixel-art architectural materials shared identically by 2D & 3D!
     pub cottage_front_lit: Handle<StandardMaterial>,
     pub cottage_front_dark: Handle<StandardMaterial>,
@@ -61,19 +62,6 @@ impl PixelCanvas {
         }
         let i = ((y as usize) * self.w + (x as usize)) * 4;
         self.data[i..i + 4].copy_from_slice(&col);
-    }
-
-    fn get(&self, x: i32, y: i32) -> [u8; 4] {
-        if x < 0 || y < 0 || x >= self.w as i32 || y >= self.h as i32 {
-            return [0, 0, 0, 0];
-        }
-        let i = ((y as usize) * self.w + (x as usize)) * 4;
-        [
-            self.data[i],
-            self.data[i + 1],
-            self.data[i + 2],
-            self.data[i + 3],
-        ]
     }
 
     fn rect(&mut self, x0: i32, y0: i32, w: i32, h: i32, col: [u8; 4]) {
@@ -132,7 +120,9 @@ impl PixelCanvas {
 }
 
 const INK: [u8; 4] = [22, 18, 30, 255];
-const SHADOW: [u8; 4] = [18, 16, 26, 120];
+pub const TEAL: [u8; 4] = [47, 161, 157, 255];
+pub const OCHRE: [u8; 4] = [208, 152, 54, 255];
+pub const TUNIC: [u8; 4] = [46, 54, 72, 255];
 
 fn make_lit_pixel_material(
     color_canvas: PixelCanvas,
@@ -184,13 +174,10 @@ pub fn build_pixel_art_assets(
     images: &mut Assets<Image>,
     materials: &mut Assets<StandardMaterial>,
 ) -> PixelArtAssets {
-    // 4-frame side-profile hooded traveler (facing East / +X; flips cleanly left when walking West)
-    let hero_frames = [
-        make_cutout_pixel_material(draw_side_hero(0), true, images, materials),
-        make_cutout_pixel_material(draw_side_hero(1), true, images, materials),
-        make_cutout_pixel_material(draw_side_hero(2), true, images, materials),
-        make_cutout_pixel_material(draw_side_hero(3), true, images, materials),
-    ];
+    // 12-frame side-profile hooded traveler (facing East / +X; flips cleanly left when walking West)
+    let hero_frames = std::array::from_fn(|i| {
+        make_cutout_pixel_material(draw_side_hero(i), true, images, materials)
+    });
 
     let (cf_lit_col, cf_lit_em) = draw_cottage_front_wall(true);
     let (cf_dark_col, _) = draw_cottage_front_wall(false);
@@ -202,6 +189,12 @@ pub fn build_pixel_art_assets(
 
     PixelArtAssets {
         hero_frames,
+        companion_frames: std::array::from_fn(|i| {
+            let mut canvas = draw_side_hero(i);
+            canvas.rect(5, 9, 4, 2, TEAL);
+            canvas.rect(4, 11, 2, 3, TEAL);
+            make_cutout_pixel_material(canvas, true, images, materials)
+        }),
         cottage_front_lit: make_lit_pixel_material(
             cf_lit_col,
             Some(cf_lit_em),
@@ -362,22 +355,15 @@ pub fn build_pixel_art_assets(
 /// Hooded cloak trails behind, face shadowed in profile, broadsword angled at hip, natural side stride!
 fn draw_side_hero(frame: usize) -> PixelCanvas {
     let mut c = PixelCanvas::new(18, 22);
-    let bob = match frame {
-        1 | 3 => -1,
-        _ => 0,
-    };
-    let cloak_trail = match frame {
-        1 => -1,
-        3 => 1,
-        _ => 0,
-    };
-
+    // Unity cadence, with a breathing hold and two alternating foot contacts.
+    let bob = [0, 0, -1, -1, 0, 0, -1, -1, 0, 0, -1, 0][frame];
+    let cloak_trail: i32 = [0, -1, -1, 0, 0, -1, -1, 0, 1, 1, 0, -1][frame];
     let cloak_dark = [148, 98, 34, 255];
-    let cloak_mid = [208, 152, 54, 255];
+    let cloak_mid = OCHRE;
     let cloak_hi = [244, 202, 96, 255];
     let hood_shadow = [46, 38, 44, 255];
     let face_profile = [228, 190, 150, 255];
-    let tunic = [46, 54, 72, 255];
+    let tunic = TUNIC;
     let tunic_hi = [68, 78, 102, 255];
     let leather = [104, 62, 34, 255];
     let boot = [56, 36, 26, 255];
@@ -392,24 +378,21 @@ fn draw_side_hero(frame: usize) -> PixelCanvas {
     c.rect(5, 12 + bob, 2, 2, leather);
 
     // Side-profile striding boots (back leg + front leg)
-    match frame {
-        1 => {
-            // Left stride forward, right back
-            c.rect(5, 17, 2, 3, boot);
-            c.rect(10, 17, 3, 3, boot);
-        }
-        3 => {
-            // Opposite stride
-            c.rect(6, 17, 3, 3, boot);
-            c.rect(9, 17, 2, 3, boot);
-        }
-        _ => {
-            // Standing / passing stance in profile
-            c.rect(7, 17, 2, 3, boot);
-            c.rect(9, 17, 3, 3, boot);
-        }
-    }
-
+    let (back, front, lift): (i32, i32, i32) = if frame < 5 {
+        (7, 9, 0)
+    } else {
+        [
+            (5, 11, 0),
+            (6, 10, 1),
+            (8, 9, 1),
+            (10, 6, 0),
+            (11, 5, 0),
+            (9, 7, -1),
+            (7, 9, -1),
+        ][frame - 5]
+    };
+    c.rect(back, 16 + bob, 2, 4 - bob - lift.max(0), boot);
+    c.rect(front, 16 + bob, 3, 4 - bob + lift.min(0), leather);
     // Torso tunic in side profile (chest facing right)
     c.rect(7, 10 + bob, 5, 7, tunic);
     c.rect(10, 10 + bob, 2, 5, tunic_hi);
@@ -420,7 +403,7 @@ fn draw_side_hero(frame: usize) -> PixelCanvas {
     // Flowing dark-fantasy hooded cloak billowing behind back (-X)
     c.rect(4, 9 + bob, 5, 7, cloak_mid);
     c.rect(3, 11 + bob, 2, 6 + cloak_trail.min(0), cloak_dark);
-    if frame == 1 || frame == 3 {
+    if cloak_trail < 0 {
         c.rect(2, 13 + bob, 2, 3, cloak_dark);
     }
     c.rect(5, 8 + bob, 5, 2, cloak_hi); // Lit shoulder mantle
@@ -441,16 +424,12 @@ fn draw_side_hero(frame: usize) -> PixelCanvas {
     // Deep shadow under hood brim + tiny side-profile nose/chin peeking out right
     c.rect(10, 5 + bob, 2, 4, hood_shadow);
     c.rect(11, 6 + bob, 2, 2, face_profile);
-    c.set(11, 6 + bob, INK); // Subtle profile eye under hood brim
+    if frame != 4 {
+        c.set(11, 6 + bob, INK);
+    } // Subtle profile eye under hood brim
 
     c.outline(INK);
 
-    // Soft pixel shadow on cobblestones beneath boots
-    for x in 4..14 {
-        if c.get(x, 20)[3] == 0 {
-            c.set(x, 20, SHADOW);
-        }
-    }
     c
 }
 
@@ -734,12 +713,7 @@ fn draw_pine_card(mid: [u8; 4], hi: [u8; 4], dark: [u8; 4]) -> PixelCanvas {
     c.rect(10, 24, 4, 7, trunk);
     c.rect(12, 24, 2, 7, trunk_dark);
 
-    let tiers: &[(i32, i32, i32)] = &[
-        (2, 6, 3),
-        (7, 7, 6),
-        (13, 7, 8),
-        (19, 7, 10),
-    ];
+    let tiers: &[(i32, i32, i32)] = &[(2, 6, 3), (7, 7, 6), (13, 7, 8), (19, 7, 10)];
 
     for &(start_y, height, max_half) in tiers {
         for r in 0..height {

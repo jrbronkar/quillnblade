@@ -1,0 +1,65 @@
+mod camera;
+mod live;
+mod pixel_art;
+mod post_process;
+mod viewmodel;
+mod world_render;
+
+use bevy::prelude::*;
+use bevy::window::WindowResolution;
+use quillnblade_core::ValleyWorld;
+
+use crate::camera::{CameraRigPlugin, PlayerRig, ValleyWorldRes};
+use crate::post_process::PostProcessPlugin;
+use crate::viewmodel::ViewmodelPlugin;
+use crate::world_render::WorldRenderPlugin;
+
+fn main() {
+    let world = ValleyWorld::generate(ValleyWorld::DEFAULT_SEED);
+    let rig = PlayerRig::from_world(&world);
+
+    App::new()
+        .add_plugins(
+            DefaultPlugins
+                .set(WindowPlugin {
+                    primary_window: Some(Window {
+                        title: "Quill & Blade — QUILL VIEW (2D) | [TAB] Flip | [WASD] Move".into(),
+                        resolution: WindowResolution::new(1280, 720),
+                        ..default()
+                    }),
+                    ..default()
+                })
+                .set(AssetPlugin {
+                    // Resolve workspace-root `assets/` cleanly whether launched via `cargo run`
+                    // from workspace root or from `crates/quillnblade-client`.
+                    file_path: resolve_assets_path(),
+                    watch_for_changes_override: Some(true),
+                    ..default()
+                }),
+        )
+        .insert_resource(ValleyWorldRes(world))
+        .insert_resource(rig)
+        .insert_resource(AmbientLight {
+            color: Color::srgb(0.82, 0.84, 0.80),
+            brightness: 560.0,
+            ..default()
+        })
+        .add_plugins((
+            PostProcessPlugin,
+            CameraRigPlugin,
+            WorldRenderPlugin,
+            ViewmodelPlugin,
+            live::LivePlugin,
+        ))
+        .run();
+}
+
+fn resolve_assets_path() -> String {
+    if let Ok(path) = std::env::var("QNB_ASSETS") {
+        return path;
+    }
+    let workspace_assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("assets");
+    workspace_assets.to_string_lossy().into_owned()
+}

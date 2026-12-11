@@ -200,6 +200,13 @@ class BrowserServer(ThreadingHTTPServer):
 
 
 class BrowserHandler(BaseHTTPRequestHandler):
+    def handle(self):
+        try:
+            super().handle()
+        except ConnectionError:
+            # Browsers can cancel a download when leaving the page.
+            pass
+
     def setup(self):
         super().setup()
         self.connection.settimeout(3)

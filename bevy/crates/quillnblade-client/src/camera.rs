@@ -19,7 +19,7 @@ pub struct WorldKeyLight;
 pub struct PlayerAvatar {
     pub base_scale: Vec3,
     pub facing_left: bool,
-    pub anim_frame: usize,
+    pub clip: HeroClip,
 }
 
 /// Crisp pixel oval shadow pinned to the ground beneath the hero (stays grounded when jumping!).
@@ -77,6 +77,63 @@ impl PlayerRig {
     pub fn eased_dive(&self) -> f32 {
         let t = self.dive_t.clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
+    }
+}
+
+#[derive(Default)]
+pub struct HeroClip {
+    walking: bool,
+    elapsed: f32,
+}
+impl HeroClip {
+    pub fn frame(&mut self, dt: f32, walking: bool) -> usize {
+        if walking != self.walking {
+            self.elapsed = 0.;
+            self.walking = walking;
+        }
+        let (first, count) = if walking { (5, 7) } else { (0, 5) };
+        self.elapsed = (self.elapsed + dt) % (count as f32 * 0.1);
+        first + (self.elapsed * 10.) as usize % count
+    }
+}
+
+pub fn hero_card(feet: Vec3, left: bool, scale: Vec3) -> Transform {
+    let rotation = Quat::from_rotation_x(-0.58);
+    // Bottom of the boot outline is row 21 on a 22 pixel canvas.
+    Transform::from_translation(feet + rotation * Vec3::Y * (scale.y * 10. / 22.))
+        .with_rotation(rotation)
+        .with_scale(scale * Vec3::new(if left { -1. } else { 1. }, 1., 1.))
+}
+
+fn smooth(t: f32) -> f32 {
+    let t = t.clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+impl PlayerRig {
+    pub fn handoff(&self) -> f32 {
+        smooth((self.dive_t - 0.52) / 0.48)
+    }
+    fn heading(&self) -> Quat {
+        Quat::from_rotation_y(self.yaw * self.handoff())
+    }
+    fn view(&self) -> (Transform, f32) {
+        let s = self.eased_dive();
+        let h = self.handoff();
+        let fov = (4.6 + 57.4 * s).to_radians();
+        // Couple dolly and lens so widening the lens never shrinks the town to a speck.
+        let radius = (9.4 - 0.4 * s) * (1. - h) / (0.5 * fov).tan();
+        let bob = if self.is_moving && self.jump_offset <= 0.001 {
+            (self.bob_phase * 2.).sin() * 0.055
+        } else {
+            0.
+        };
+        let pivot = self.pos + Vec3::Y * (0.45 + (1.5 + bob) * h + self.jump_offset * s);
+        let orbit = self.heading() * Quat::from_rotation_x(-0.925 + 0.65 * h);
+        let rotation = self.heading() * Quat::from_rotation_x(-0.925 + (self.pitch + 0.925) * h);
+        (
+            Transform::from_translation(pivot + orbit * Vec3::Z * radius).with_rotation(rotation),
+            fov,
+        )
     }
 }
 
@@ -171,6 +228,10 @@ fn update_player_movement(
         rig.dive_t = (rig.dive_t - dive_speed * dt).max(target_t);
     }
 
+    // Choose the short arc at the endpoints only, avoiding a wrap mid-turn.
+    if rig.dive_t == 0. || rig.dive_t == 1. {
+        rig.yaw = rig.yaw.sin().atan2(rig.yaw.cos());
+    }
     // 2. Jump physics (Space bar!) — works identically in 2D Quill View & 3D Blade View
     if keys.just_pressed(KeyCode::Space) && rig.jump_offset <= 0.001 {
         rig.jump_vel = 11.2;
@@ -229,23 +290,21 @@ fn update_player_movement(
 
     let sprint = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     let base_speed = 11.5;
-    let speed = if sprint { base_speed * 1.75 } else { base_speed };
+    let speed = if sprint {
+        base_speed * 1.75
+    } else {
+        base_speed
+    };
 
     let mut horiz_input = 0.0_f32;
     if input_dir.length_squared() > 0.001 {
         let dir = input_dir.normalize();
         horiz_input = dir.x;
-        let move_world = if rig.dive_t < 0.5 {
-            let mv = Vec3::new(dir.x, 0.0, -dir.y);
-            let target_yaw = (-mv.x).atan2(-mv.z);
-            rig.yaw = lerp_angle(rig.yaw, target_yaw, (8.0 * dt).min(1.0));
-            mv
-        } else {
-            let forward = Vec3::new(-rig.yaw.sin(), 0.0, -rig.yaw.cos());
-            let right = Vec3::new(rig.yaw.cos(), 0.0, -rig.yaw.sin());
-            (forward * dir.y + right * dir.x).normalize_or_zero()
-        };
-
+        let mv = Vec3::new(dir.x, 0., -dir.y);
+        if rig.dive_t == 0. {
+            rig.yaw = lerp_angle(rig.yaw, (-mv.x).atan2(-mv.z), (8. * dt).min(1.));
+        }
+        let move_world = rig.heading() * mv;
         rig.pos.x = (rig.pos.x + move_world.x * speed * dt)
             .clamp(-world.half_width + 12.0, world.half_width - 12.0);
         rig.pos.z = (rig.pos.z + move_world.z * speed * dt).clamp(world.z_min, world.z_max);
@@ -259,13 +318,13 @@ fn update_player_movement(
 
     // 5. Evaluate reactive creeping corner ink-darkness
     let reading = world.darkness_pressure_at(rig.pos.x, rig.pos.z);
-    let smooth = (4.5 * dt).min(1.0);
-    rig.smoothed_darkness += (reading.intensity - rig.smoothed_darkness) * smooth;
+    let response = (4.5 * dt).min(1.0);
+    rig.smoothed_darkness += (reading.intensity - rig.smoothed_darkness) * response;
     rig.nearest_anomaly = reading.nearest_anomaly_name;
     rig.nearest_anomaly_dist = reading.nearest_anomaly_dist;
 
     // 6. Update side-profile Pixel Hero sprite + grounded oval shadow (stays on ground during jump!)
-    let hero_fade = 1.0 - ((rig.eased_dive() - 0.12) / 0.25).clamp(0.0, 1.0);
+    let hero_fade = 1. - smooth((rig.dive_t - 0.56) / 0.15);
     if let Ok((mut avatar, mut tf, mut vis, mut mat)) = avatar_q.single_mut() {
         if horiz_input < -0.1 {
             avatar.facing_left = true;
@@ -277,31 +336,18 @@ fn update_player_movement(
             *vis = Visibility::Hidden;
         } else {
             *vis = Visibility::Inherited;
-            let walk_hop = if rig.is_moving && rig.jump_offset <= 0.001 {
-                (rig.bob_phase * 2.0).sin().abs() * 0.12
-            } else {
-                0.0
-            };
-            tf.translation = rig.pos + Vec3::new(0.0, 1.15 + walk_hop + rig.jump_offset, 0.0);
-            let flip_x = if avatar.facing_left { -1.0 } else { 1.0 };
-            tf.scale = Vec3::new(
-                avatar.base_scale.x * flip_x * (0.7 + 0.3 * hero_fade),
-                avatar.base_scale.y * hero_fade,
-                1.0,
+            *tf = hero_card(
+                rig.pos + Vec3::Y * rig.jump_offset,
+                avatar.facing_left,
+                avatar.base_scale * hero_fade,
             );
-
-            let desired_frame = if rig.jump_offset > 0.15 {
-                1 // Mid-air stride pose
-            } else if !rig.is_moving {
-                0
+            let frame = if rig.jump_offset > 0.15 {
+                6
             } else {
-                ((rig.bob_phase * 1.15) as usize) % 4
+                avatar.clip.frame(dt, rig.is_moving)
             };
-            if avatar.anim_frame != desired_frame {
-                avatar.anim_frame = desired_frame;
-                if let Some(ref s) = sprites {
-                    mat.0 = s.hero_frames[desired_frame].clone();
-                }
+            if let Some(ref art) = sprites {
+                mat.0 = art.hero_frames[frame].clone();
             }
         }
     }
@@ -325,7 +371,12 @@ fn update_camera_dive_and_atmosphere(
     rig: Res<PlayerRig>,
     mut ambient: ResMut<AmbientLight>,
     mut cam_q: Query<
-        (&mut Transform, &mut Projection, &mut Camera, &mut DistanceFog),
+        (
+            &mut Transform,
+            &mut Projection,
+            &mut Camera,
+            &mut DistanceFog,
+        ),
         With<MainWorldCamera>,
     >,
     mut key_light_q: Query<
@@ -335,31 +386,11 @@ fn update_camera_dive_and_atmosphere(
 ) {
     let s = rig.eased_dive();
 
-    // Quill View (t = 0.0): ultra-flat orthographic-like 4.5° FOV at classic Stardew/Pokemon ~53° top-down pitch!
-    // Zero perspective convergence anywhere on screen, while still diving smoothly into 62° 3D!
-    let quill_offset = Vec3::new(0.0, 146.0, 110.0);
-    let quill_rot = Quat::from_euler(EulerRot::YXZ, 0.0, -0.925, 0.0);
-    let quill_fov = 4.6_f32.to_radians();
-
-    // Blade View (t = 1.0): eye-level massive-scale 3D first-person camera (with jump + walk bob)
-    let bob_y = if rig.is_moving && rig.jump_offset <= 0.001 {
-        (rig.bob_phase * 2.0).sin() * 0.055 * s
-    } else {
-        0.0
-    };
-    let blade_offset = Vec3::new(0.0, 1.95 + bob_y + rig.jump_offset * s, 0.0);
-    let blade_rot = Quat::from_euler(EulerRot::YXZ, rig.yaw, rig.pitch, 0.0);
-    let blade_fov = 62.0_f32.to_radians();
-
-    let cam_pos = rig.pos + quill_offset.lerp(blade_offset, s);
-    let cam_rot = quill_rot.slerp(blade_rot, s);
-
+    let (view, fov) = rig.view();
     if let Ok((mut tf, mut proj, mut camera, mut fog)) = cam_q.single_mut() {
-        tf.translation = cam_pos;
-        tf.rotation = cam_rot;
-
+        *tf = view;
         if let Projection::Perspective(persp) = proj.as_mut() {
-            persp.fov = quill_fov + (blade_fov - quill_fov) * s;
+            persp.fov = fov;
             persp.near = 0.08;
             persp.far = 1400.0;
         }
@@ -456,4 +487,49 @@ fn lerp_angle(a: f32, b: f32, t: f32) -> f32 {
         diff += std::f32::consts::TAU;
     }
     a + diff * t
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn dive_and_return() {
+        let world = ValleyWorld::generate(ValleyWorld::DEFAULT_SEED);
+        for (moving, jump) in [(false, 0.), (true, 0.), (true, 2.2)] {
+            let mut r = PlayerRig::from_world(&world);
+            r.is_moving = moving;
+            r.jump_offset = jump;
+            let well = r.pos - Vec3::Z * 7.5 + Vec3::Y * 1.5;
+            let mut previous = Vec3::NEG_Z;
+            for i in (0..=100).chain((0..100).rev()) {
+                r.dive_t = i as f32 / 100.;
+                let (view, fov) = r.view();
+                let forward = r.heading() * Vec3::NEG_Z;
+                if moving {
+                    r.pos += forward * 0.025;
+                }
+                for point in [r.pos, r.pos + Vec3::Y * jump, well, well + Vec3::Y * 2.8] {
+                    let v = view.rotation.inverse() * (point - view.translation);
+                    if i <= 60 {
+                        assert!(v.y.abs() < -v.z * (fov / 2.).tan(), "step {i} {v:?}");
+                    }
+                }
+                r.yaw = 3.1;
+                let direction = r.heading() * Vec3::NEG_Z;
+                assert!(direction.dot(previous) > 0.99);
+                previous = direction;
+                r.yaw = 0.;
+            }
+        }
+    }
+    #[test]
+    fn clip_order() {
+        let mut clip = HeroClip::default();
+        for i in 0..11 {
+            assert_eq!(clip.frame(if i == 0 { 0.01 } else { 0.1 }, false), i % 5);
+        }
+        for i in 0..15 {
+            assert_eq!(clip.frame(if i == 0 { 0.01 } else { 0.1 }, true), 5 + i % 7);
+        }
+    }
 }

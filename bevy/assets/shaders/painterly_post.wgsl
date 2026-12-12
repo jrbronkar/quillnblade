@@ -90,9 +90,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let shadow_mask = clamp(1.0 - luma * 1.85, 0.0, 1.0);
     var blade_graded = mix(blade_contrast, shadow_tint, shadow_mask * 0.26);
 
-    let levels = 18.0;
+    let levels = 28.0;
     let dither = bayer4(vec2<i32>(px)) / levels;
-    blade_graded = floor(clamp(blade_graded + vec3<f32>(dither * 0.65), vec3<f32>(0.0), vec3<f32>(1.0)) * levels + 0.5) / levels;
+    blade_graded = floor(clamp(blade_graded + vec3<f32>(dither * 0.24), vec3<f32>(0.0), vec3<f32>(1.0)) * levels + 0.5) / levels;
 
     // Blend cleanly from pure crisp 2D pixel art (dive = 0) into painterly dark-fantasy 3D (dive = 1)
     var col = mix(base_col, blade_graded, dive);

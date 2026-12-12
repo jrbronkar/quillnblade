@@ -48,6 +48,13 @@
           ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin darwinLibs;
       in
       {
+        # Keep the art toolchain optional for gameplay and CI builds.
+        packages.blender = pkgs.blender;
+        apps.blender = {
+          type = "app";
+          program = "${pkgs.blender}/bin/blender";
+        };
+
         devShells.default = pkgs.mkShell {
           name = "quillnblade-dev";
 

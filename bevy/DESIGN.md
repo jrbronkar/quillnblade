@@ -1,6 +1,6 @@
 # Quill & Blade — Design & Architecture Spec
 
-For the next implementation tasks and playtest criteria, see the [village development plan](DEVELOPMENT_PLAN.md).
+Use the [creative direction guide](ART_DIRECTION.md) for visual, audio and interaction decisions. The [village development plan](DEVELOPMENT_PLAN.md#creative-review-index) maps each topic to implementation tasks and playtest criteria.
 
 ---
 

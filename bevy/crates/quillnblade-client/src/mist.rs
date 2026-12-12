@@ -95,49 +95,60 @@ fn spawn_mist(
 ) {
     let seed = world.0.seed;
     let mut rng = SeededRng::new(seed ^ 0xC10D_BA4C);
-    let fog_textures: Vec<_> = (0..3).map(|k| images.add(fog_texture(seed ^ k))).collect();
+    let fog_textures: Vec<_> = (0..5).map(|k| images.add(fog_texture(seed ^ k))).collect();
     let sky_textures: Vec<_> = (0..3)
         .map(|k| images.add(cloud_texture(seed ^ (k + 7), SKY_LIGHT, SKY_SHADE)))
         .collect();
-    let mut spawn =
-        |mesh: &Handle<Mesh>, texture: &Handle<Image>, drift: Drift, alpha: f32, phase: f32| {
-            // Each sheet has its own material, so it can fade on its own.
-            let material = materials.add(StandardMaterial {
-                base_color: Color::srgba(1., 1., 1., 0.),
-                base_color_texture: Some(texture.clone()),
-                alpha_mode: AlphaMode::Blend,
-                unlit: true,
-                // Like the castle, clouds hold their own value against the haze.
-                fog_enabled: false,
-                double_sided: true,
-                cull_mode: None,
-                ..default()
-            });
-            let sheet = CloudSheet {
-                drift,
-                phase,
-                alpha,
-                material: material.clone(),
-            };
-            commands.spawn((
-                Mesh3d(mesh.clone()),
-                MeshMaterial3d(material),
-                Transform::from_translation(sheet.position(0.)),
-                sheet,
-                ScopeTagged(ScopeVisibility::BladeOnly),
-            ));
+    let mut spawn = |mesh: &Handle<Mesh>,
+                     texture: &Handle<Image>,
+                     drift: Drift,
+                     alpha: f32,
+                     phase: f32,
+                     size: Vec2| {
+        // Each sheet has its own material, so it can fade on its own.
+        let material = materials.add(StandardMaterial {
+            base_color: Color::srgba(1., 1., 1., 0.),
+            base_color_texture: Some(texture.clone()),
+            alpha_mode: AlphaMode::Blend,
+            unlit: true,
+            // Like the castle, clouds hold their own value against the haze.
+            fog_enabled: false,
+            double_sided: true,
+            cull_mode: None,
+            ..default()
+        });
+        let sheet = CloudSheet {
+            drift,
+            phase,
+            alpha,
+            material: material.clone(),
         };
+        commands.spawn((
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(material),
+            Transform::from_translation(sheet.position(0.)).with_scale(size.extend(1.)),
+            sheet,
+            ScopeTagged(ScopeVisibility::BladeOnly),
+        ));
+    };
 
-    // The fog: three overlapping layers across the hollow in front of the crag,
-    // their tops within a few units of one level.
-    let fog = meshes.add(Rectangle::new(110., FOG_DEPTH));
-    let count = 21;
+    // The fog: overlapping sheets of varied width and height across the hollow
+    // in front of the crag. Their tops wander a few units about one level, and
+    // the nearer layers sit lower, so the fog seems to settle downhill.
+    let fog = meshes.add(Rectangle::new(1., 1.));
+    let mut fog_rng = SeededRng::new(seed ^ 0xF0_6F06);
+    let count = 30;
     for i in 0..count {
         let t = i as f32 / (count - 1) as f32;
-        let angle = (-1.3 + 2.6 * t) + fbm_2d(t * 9., 0.5, seed ^ 0x4D15_7000, 2) * 0.15 - 0.075;
+        let angle = (-1.35 + 2.7 * t) + fog_rng.range_f32(-0.08, 0.08);
         let layer = (i % 3) as f32;
-        let radius = RADIUS + layer * 14. - 14.;
-        let height = FOG_TOP - FOG_DEPTH * 0.5 - layer * 3.;
+        let radius = RADIUS + layer * 16. - 16. + fog_rng.range_f32(-5., 5.);
+        let size = Vec2::new(
+            fog_rng.range_f32(70., 140.),
+            FOG_DEPTH * fog_rng.range_f32(0.8, 1.15),
+        );
+        let top = FOG_TOP - layer * 5. + fog_rng.range_f32(-5., 4.);
+        let height = top - size.y * 0.5;
         let x = ValleyWorld::CITADEL_X + radius * angle.sin();
         let alpha = if x.abs() < SWITCHBACK_HALF_WIDTH {
             THIN_ALPHA
@@ -149,11 +160,12 @@ fn spawn_mist(
             radius,
             height,
         };
-        spawn(&fog, &fog_textures[i % 3], drift, alpha, i as f32 * 1.7);
+        let texture = &fog_textures[i % fog_textures.len()];
+        spawn(&fog, texture, drift, alpha, i as f32 * 1.7, size);
     }
 
     // The sky: large dark shapes far behind the towers and the massif.
-    let sky = meshes.add(Rectangle::new(380., 120.));
+    let sky = meshes.add(Rectangle::new(1., 1.));
     for i in 0..11 {
         let base = Vec3::new(
             -720. + 1440. * (i as f32 + rng.range_f32(-0.3, 0.3)) / 10.,
@@ -161,7 +173,15 @@ fn spawn_mist(
             rng.range_f32(-900., -640.),
         );
         let drift = Drift::Line { base };
-        spawn(&sky, &sky_textures[i % 3], drift, SKY_ALPHA, i as f32 * 2.3);
+        let size = Vec2::new(380., 120.);
+        spawn(
+            &sky,
+            &sky_textures[i % 3],
+            drift,
+            SKY_ALPHA,
+            i as f32 * 2.3,
+            size,
+        );
     }
 }
 
@@ -203,23 +223,42 @@ fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// A fog sheet: a ragged, wispy top over an even body, with tapered ends.
-/// There is no lower edge to see; the sheet runs on below the ground.
+/// A fog sheet. Its top is a soft, uneven line, broad swells with small
+/// wisps riding on them and the odd tendril lifting clear. Below it the fog
+/// thickens gradually, so there is no hard edge anywhere: the top thins over
+/// many rows, the ends fade over a third of the width, and the alpha steps are
+/// dithered in a fixed pixel pattern to sit with the pixel art. There is no
+/// lower edge to see; the sheet runs on below the ground.
 fn fog_texture(seed: u64) -> Image {
-    let (w, h) = (128usize, 48usize);
+    const BAYER: [[f32; 4]; 4] = [
+        [0., 8., 2., 10.],
+        [12., 4., 14., 6.],
+        [3., 11., 1., 9.],
+        [15., 7., 13., 5.],
+    ];
+    let (w, h) = (160usize, 64usize);
     let mut data = vec![0u8; w * h * 4];
     for y in 0..h {
         for x in 0..w {
             let u = (x as f32 + 0.5) / w as f32;
+            let py = y as f32 + 0.5;
             // Rows below the top edge, in pixels.
-            let edge = 5. + 6. * fbm_2d(u * 7., 0.2, seed ^ 0xF06, 3);
-            let depth = y as f32 + 0.5 - edge;
-            let ends = (u * (1. - u) * 4.).clamp(0., 1.).powf(0.7);
-            let wisp = 0.75 + 0.5 * fbm_2d(u * 18., y as f32 * 0.2, seed ^ 0x3A1, 2);
-            let a = (smoothstep(-1., 6., depth) * ends * wisp).clamp(0., 1.);
-            let a = (a * 4.).round() / 4.;
-            // Lighter along the top few rows.
-            let k = 1. - smoothstep(0., 8., depth);
+            let edge = 6.
+                + 14. * fbm_2d(u * 2.5, 0.3, seed ^ 0xF06, 2)
+                + 5. * fbm_2d(u * 11., 0.7, seed ^ 0x51F, 2);
+            let depth = py - edge;
+            // Body thickens over ~24 rows; a tendril layer reaches above it.
+            let body = smoothstep(-2., 24., depth);
+            let tendril = fbm_2d(u * 16., py * 0.09, seed ^ 0x3A1, 3);
+            let lift = smoothstep(0.62, 0.8, tendril) * smoothstep(-14., 2., depth) * 0.45;
+            let ends = smoothstep(0., 0.32, u) * smoothstep(1., 0.68, u);
+            let grain = 0.8 + 0.4 * fbm_2d(u * 22., py * 0.16, seed ^ 0x9E3, 2);
+            let a = ((body + lift).min(1.) * ends * grain).clamp(0., 1.);
+            // Dither between five alpha levels.
+            let level = a * 4. + BAYER[y % 4][x % 4] / 16. - 0.5;
+            let a = (level.round().clamp(0., 4.)) / 4.;
+            // Lighter along the top, cooler and a touch darker deep down.
+            let k = 1. - smoothstep(0., 16., depth);
             let i = (y * w + x) * 4;
             for c in 0..3 {
                 let (top, body) = (FOG_TOP_TINT[c] as f32, FOG_BODY_TINT[c] as f32);

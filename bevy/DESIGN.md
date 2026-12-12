@@ -1,5 +1,7 @@
 # Quill & Blade — Design & Architecture Spec
 
+For the next implementation tasks and playtest criteria, see the [village development plan](DEVELOPMENT_PLAN.md).
+
 ---
 
 ## 1. Core Identity (Locked Decisions)

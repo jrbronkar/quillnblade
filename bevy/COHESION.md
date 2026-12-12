@@ -1,5 +1,7 @@
 # One village, two scales
 
+See the [village development plan](DEVELOPMENT_PLAN.md) for current status, task dependencies and acceptance criteria.
+
 ## MVP plan
 
 1. Preserve geography. Frame a strip of ground about 18 units tall at the focal plane as the lens widens. Keep the boots near center through mid-dive. Turn movement and the camera together on the way into the eyes. Reversing Tab should retrace the same path.

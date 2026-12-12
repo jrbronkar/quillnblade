@@ -11,9 +11,9 @@ const LEAF: u32 = 0x306054;
 const SAGE: u32 = 0x719155;
 
 #[derive(Default)]
-struct Kit(Option<Mesh>);
+pub(crate) struct Kit(Option<Mesh>);
 impl Kit {
-    fn add(&mut self, mut mesh: Mesh, at: [f32; 3], rotation: Quat, paint: u32) {
+    pub(crate) fn add(&mut self, mut mesh: Mesh, at: [f32; 3], rotation: Quat, paint: u32) {
         let color = Color::srgb_u8((paint >> 16) as u8, (paint >> 8) as u8, paint as u8)
             .to_linear()
             .to_f32_array();
@@ -26,7 +26,7 @@ impl Kit {
             self.0 = Some(part)
         }
     }
-    fn block(&mut self, at: [f32; 3], size: [f32; 3], paint: u32) {
+    pub(crate) fn block(&mut self, at: [f32; 3], size: [f32; 3], paint: u32) {
         self.add(
             Cuboid::from_size(size.into()).into(),
             at,
@@ -34,7 +34,7 @@ impl Kit {
             paint,
         );
     }
-    fn finish(self) -> Mesh {
+    pub(crate) fn finish(self) -> Mesh {
         self.0.expect("nonempty kit")
     }
     fn barrel(&mut self, x: f32, z: f32) {

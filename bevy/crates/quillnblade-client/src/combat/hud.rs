@@ -44,6 +44,9 @@ pub struct PlayerStaminaFill;
 pub struct ConcentrationBadge;
 
 #[derive(Component)]
+pub struct ScopeSealIcon;
+
+#[derive(Component)]
 pub struct ToolSlotIcon;
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
@@ -59,39 +62,68 @@ pub enum HudLabel {
 
 #[derive(Resource)]
 pub struct HudIcons {
+    quill_seal: Handle<Image>,
+    blade_seal: Handle<Image>,
     quill_inkwell: Handle<Image>,
     blade_torch: Handle<Image>,
 }
 
-/// Crisp nearest-neighbor 24x24 pixel-art seal: upright steel blade + unmistakable notched quill.
-fn build_quill_blade_seal() -> Image {
-    // Legend:
-    // '.' transparent, ' ' dark slate interior, 'G' gold rim, 'D' dark gold inner rim,
-    // 'K' dark outline, 'S' steel blade, 'H' steel highlight, 'B' brass hilt/guard,
-    // 'W' ivory feather plume, 'P' shaded feather, 'R' quill shaft, 'T' teal ink drop
+/// Crisp nearest-neighbor 24x24 pixel-art seal: sweeping notched ivory feather quill (2D Quill View).
+fn build_quill_seal() -> Image {
+    const ART: [&str; 24] = [
+        "......GGGGGGGGGGGG......",
+        ".....GDDDDDDDDDDDDG.....",
+        "....GD            DG....",
+        "...GD        KKKK  DG...",
+        "..GD       KKWWWWK  DG..",
+        ".GD       KWWWWWWPK  DG.",
+        "GD       KWWPWWWWPPK  DG",
+        "GD      KWWPWWWWPPK   DG",
+        "GD     KWWPWWWWRPPK   DG",
+        "GD     KWWWWWWRPPK    DG",
+        "GD    KWWWWWWRPPK     DG",
+        "GD    KWWWWWRPPK      DG",
+        "GD   KWWWWWRPPK       DG",
+        "GD   KWWPWRPPK        DG",
+        "GD   KWWWRPPK         DG",
+        "GD   KWWRPPK          DG",
+        "GD   KWRPKK           DG",
+        "GD   KRRK             DG",
+        ".GD KTTK             DG.",
+        "..GDKTTK            DG..",
+        "...GDKK            DG...",
+        "....GD            DG....",
+        ".....GDDDDDDDDDDDDG.....",
+        "......GGGGGGGGGGGG......",
+    ];
+    parse_ascii_sprite(&ART)
+}
+
+/// Crisp nearest-neighbor 24x24 pixel-art seal: dead-center upright steel broadsword (3D Blade View).
+fn build_blade_seal() -> Image {
     const ART: [&str; 24] = [
         "......GGGGGGGGGGGG......",
         ".....GDDDDDDDDDDDDG.....",
         "....GD     KK     DG....",
         "...GD     KSHK     DG...",
-        "..GD      KSHK  KK  DG..",
-        ".GD       KSHK KWWK  DG.",
-        "GD        KSHKKWWPWK  DG",
-        "GD        KSHKWWPWWK  DG",
-        "GD        KSHKWPWWPK  DG",
-        "GD       KWWWRWPPK    DG",
-        "GD      KWWWRWWPK     DG",
-        "GD     KWWWRWPPK      DG",
-        "GD     KWWWRPPK       DG",
-        "GD    KWWWRPKK        DG",
-        "GD   KWWWRKSHK        DG",
-        "GD   KWWRKKSHK        DG",
-        "GD  KBRKBBBBBBBBK     DG",
-        "GD KTTK   KBBK        DG",
-        ".GD KK    KBBK       DG.",
-        "..GD      KGGK      DG..",
-        "...GD      KK      DG...",
-        "....GD            DG....",
+        "..GD      KSHK      DG..",
+        ".GD       KSHK       DG.",
+        "GD        KSHK        DG",
+        "GD        KSHK        DG",
+        "GD        KSHK        DG",
+        "GD        KSHK        DG",
+        "GD        KSHK        DG",
+        "GD        KSHK        DG",
+        "GD        KSHK        DG",
+        "GD        KSHK        DG",
+        "GD        KSHK        DG",
+        "GD     KKKBBBBKKK     DG",
+        "GD     KBBBBBBBBK     DG",
+        "GD     KKKBBBBKKK     DG",
+        ".GD       KRRK       DG.",
+        "..GD      KRRK      DG..",
+        "...GD     KGGK     DG...",
+        "....GD     KK     DG....",
         ".....GDDDDDDDDDDDDG.....",
         "......GGGGGGGGGGGG......",
     ];
@@ -215,10 +247,13 @@ fn pixel_image(size: usize, pixels: Vec<[u8; 4]>) -> Image {
 }
 
 pub fn setup_combat_hud(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
-    let seal_handle = images.add(build_quill_blade_seal());
+    let quill_seal = images.add(build_quill_seal());
+    let blade_seal = images.add(build_blade_seal());
     let quill_inkwell = images.add(build_inkwell_icon());
     let blade_torch = images.add(build_torch_icon());
     commands.insert_resource(HudIcons {
+        quill_seal: quill_seal.clone(),
+        blade_seal,
         quill_inkwell: quill_inkwell.clone(),
         blade_torch,
     });
@@ -242,14 +277,15 @@ pub fn setup_combat_hud(mut commands: Commands, mut images: ResMut<Assets<Image>
                     ..default()
                 })
                 .with_children(|row| {
-                    // Crisp nearest-neighbor Quill & Blade octagonal seal (exact 3x integer scale: 24 -> 72)
+                    // Crisp nearest-neighbor Scope Seal (Quill in 2D, Blade in 3D — exact 3x scale)
                     row.spawn((
                         Node {
                             width: Val::Px(72.0),
                             height: Val::Px(72.0),
                             ..default()
                         },
-                        ImageNode::new(seal_handle),
+                        ImageNode::new(quill_seal),
+                        ScopeSealIcon,
                     ));
 
                     // Stepped minimal bars floating over the scene (zero box clutter)
@@ -690,7 +726,8 @@ pub fn update_combat_hud(
         ),
     >,
     mut ink_pips_q: Query<(&InkPip, &mut BackgroundColor, &mut BorderColor)>,
-    mut tool_icon_q: Query<&mut ImageNode, With<ToolSlotIcon>>,
+    mut seal_icon_q: Query<&mut ImageNode, (With<ScopeSealIcon>, Without<ToolSlotIcon>)>,
+    mut tool_icon_q: Query<&mut ImageNode, (With<ToolSlotIcon>, Without<ScopeSealIcon>)>,
     mut labels_q: Query<(&HudLabel, &mut Text, &mut TextColor)>,
 ) {
     if let Ok(mut vis) = boss_root_q.single_mut() {
@@ -735,6 +772,17 @@ pub fn update_combat_hud(
         } else {
             *bg = BackgroundColor(WELL_TEAL_EMPTY);
             *border = BorderColor::all(OCHRE_FAINT);
+        }
+    }
+
+    // Swap top-left seal between Quill (2D) and Blade (3D)
+    if let Ok(mut img) = seal_icon_q.single_mut() {
+        let desired = match rig.target_scope {
+            Scope::Quill => &icons.quill_seal,
+            Scope::Blade => &icons.blade_seal,
+        };
+        if &img.image != desired {
+            img.image = desired.clone();
         }
     }
 

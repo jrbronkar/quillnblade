@@ -1,6 +1,17 @@
 //! The Citadel of the Broken Sun. Coordinates are relative to the summit.
 //! Keep the distant silhouette and the walk-up gate in the same geometry.
 use crate::oakhaven::Kit;
+use quillnblade_core::ValleyWorld;
+mod court;
+const SCALE: f32 = ValleyWorld::KEEP_SCALE;
+
+pub(crate) fn elevation(x: f32, z: f32) -> f32 {
+    if z > ValleyWorld::KEEP_Z + 32. * SCALE {
+        court::rise(z - ValleyWorld::CITADEL_Z)
+    } else {
+        ValleyWorld::KEEP_RISE + SCALE * hall::level(x / SCALE, (z - ValleyWorld::KEEP_Z) / SCALE)
+    }
+}
 use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -299,6 +310,14 @@ pub fn spawn(
     materials: &mut Assets<StandardMaterial>,
     pos: Vec3,
 ) {
+    court::spawn(commands, meshes, materials, pos);
+    let pos = pos
+        + Vec3::new(
+            0.,
+            ValleyWorld::KEEP_RISE,
+            ValleyWorld::KEEP_Z - ValleyWorld::CITADEL_Z,
+        );
+    let keep = Transform::from_translation(pos).with_scale(Vec3::splat(SCALE));
     let mut stone = Kit::default();
     let mut lit = Kit::default();
     let k = &mut stone;
@@ -382,6 +401,8 @@ pub fn spawn(
     portal(k, &mut lit);
     let mut floor = Kit::default();
     hall::build(&mut floor, k, &mut lit);
+    floor.block([0., -0.1, 27.], [7.6, 0.25, 10.], SLATE);
+    hall::lanterns(commands, pos, k, &mut lit);
     for (x, y, z, color, power) in [
         (0., 7., -18., 0xff985c, 950000.),
         (0., 10., 0., 0x739cff, 2100000.),
@@ -391,11 +412,11 @@ pub fn spawn(
         commands.spawn((
             PointLight {
                 color: Color::srgb_u8((color >> 16) as u8, (color >> 8) as u8, color as u8),
-                intensity: power,
-                range: 18.,
+                intensity: power * SCALE * SCALE,
+                range: 18. * SCALE,
                 ..default()
             },
-            Transform::from_translation(pos + Vec3::new(x, y, z)),
+            Transform::from_translation(pos + SCALE * Vec3::new(x, y, z)),
         ));
     }
     let masonry = materials.add(StandardMaterial {
@@ -411,21 +432,21 @@ pub fn spawn(
     commands.spawn((
         Mesh3d(meshes.add(floor.finish())),
         MeshMaterial3d(masonry.clone()),
-        Transform::from_translation(pos),
+        keep,
     ));
     let mut flecks = Kit::default();
     hall::light_and_bloom(&mut flecks);
     commands.spawn((
         Mesh3d(meshes.add(flecks.finish())),
         MeshMaterial3d(glass.clone()),
-        Transform::from_translation(pos),
+        keep,
     ));
     for (kit, material) in [(stone, masonry), (lit, glass)] {
         commands.spawn((
             Shell,
             Mesh3d(meshes.add(kit.finish())),
             MeshMaterial3d(material),
-            Transform::from_translation(pos),
+            keep,
         ));
     }
     // Illuminated ribs and ironwork stay readable when looking up from the threshold.
@@ -438,7 +459,7 @@ pub fn spawn(
                 shadows_enabled: false,
                 ..default()
             },
-            Transform::from_translation(pos + Vec3::new(x, 4., 34.)),
+            Transform::from_translation(pos + SCALE * Vec3::new(x, 4., 34.)),
         ));
     }
     // Place a pale disc beyond the far terrain, up and to the west of the towers,

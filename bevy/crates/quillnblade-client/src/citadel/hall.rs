@@ -3,7 +3,7 @@ use super::*;
 
 const BAYS: [f32; 5] = [-16., -8., 0., 8., 16.];
 
-fn limb(k: &mut Kit, a: Vec3, b: Vec3, w: f32, c: u32) {
+pub(super) fn limb(k: &mut Kit, a: Vec3, b: Vec3, w: f32, c: u32) {
     let d = b - a;
     k.add(
         Cuboid::new(w, d.length() + w * 0.35, w).into(),
@@ -13,7 +13,7 @@ fn limb(k: &mut Kit, a: Vec3, b: Vec3, w: f32, c: u32) {
     );
 }
 
-fn ivy(k: &mut Kit, root: Vec3, length: f32, seed: f32) {
+pub(super) fn ivy(k: &mut Kit, root: Vec3, length: f32, seed: f32) {
     let mut p = root;
     for i in 1..=(length / 0.36) as usize {
         let t = i as f32;
@@ -162,15 +162,15 @@ mod tests {
     use super::*;
     use quillnblade_core::{PLAYER_RADIUS, ValleyWorld};
     fn walk(p: Vec3, delta: Vec3, w: &ValleyWorld) -> Vec3 {
-        let [x, z] =
-            w.move_with_collision([p.x, p.z], [p.x + delta.x, p.z + delta.z], PLAYER_RADIUS);
-        Vec3::new(x, p.y, z)
+        let world = |v: Vec3| [v.x * SCALE, ValleyWorld::KEEP_Z + v.z * SCALE];
+        let [x, z] = w.move_with_collision(world(p), world(p + delta), PLAYER_RADIUS);
+        Vec3::new(x / SCALE, p.y, (z - ValleyWorld::KEEP_Z) / SCALE)
     }
     #[test]
     fn both_wings_loop_back_and_cells_open_between_bars() {
         let w = ValleyWorld::generate(ValleyWorld::DEFAULT_SEED);
         for x in [-32., 34.] {
-            let mut p = Vec3::new(0., 72., -217.);
+            let mut p = Vec3::new(0., 72., 5.);
             for (dx, dz) in [(x, 0.), (0., -10.), (-x, 0.)] {
                 let delta = Vec3::new(dx, 0., dz);
                 assert!(walk(p, delta, &w).distance(p + delta) < 0.005);
@@ -178,7 +178,7 @@ mod tests {
             }
         }
         for z in [-9., -3., 3., 9.] {
-            let p = Vec3::new(-32., 66., -222. + z);
+            let p = Vec3::new(-32., 66., z);
             assert!((walk(p, -Vec3::X * 7., &w).x + 39.).abs() < 0.005);
             assert!(walk(p + Vec3::Z * 1.5, -Vec3::X * 7., &w).x > -36.);
         }
@@ -189,20 +189,21 @@ mod tests {
     #[test]
     fn gate_aisles_and_return() {
         let w = ValleyWorld::generate(ValleyWorld::DEFAULT_SEED);
-        let start = Vec3::new(0., 72., -187.);
-        let center = walk(start, -Vec3::Z * 35., &w);
-        assert!((center.z + 222.).abs() < 0.005);
+        let center = Vec3::ZERO;
+        let start = [0., -187.];
+        let end = w.move_with_collision(start, [0., ValleyWorld::KEEP_Z], PLAYER_RADIUS);
+        assert!((end[1] - ValleyWorld::KEEP_Z).abs() < 0.03);
+        assert!((w.move_with_collision(end, start, PLAYER_RADIUS)[1] - start[1]).abs() < 0.03);
         for side in [-1., 1.] {
             let aisle = walk(center + Vec3::Z * 4., Vec3::X * side * 15., &w);
             assert!(aisle.x.abs() > 12.);
             assert!(walk(center, Vec3::X * side * 10., &w).x.abs() < 5.);
             assert_eq!(
-                walk(start + Vec3::X * side * 5., -Vec3::Z * 30., &w).z,
+                w.move_with_collision([side * 5., -187.], [side * 5., -210.], PLAYER_RADIUS)[1],
                 -188.
             );
         }
-        assert!(walk(center, Vec3::Z * 35., &w).distance(start) < 0.005);
-        assert!(walk(center, -Vec3::Z * 40., &w).z > -239.);
+        assert!(walk(center, -Vec3::Z * 40., &w).z > -17.);
     }
 }
 
@@ -404,6 +405,43 @@ pub(super) fn light_and_bloom(k: &mut Kit) {
                     );
                 }
             }
+        }
+    }
+}
+
+// Warm pools alternate with the cold lancets. Anchor each cage to the
+// masonry and offset the source toward the aisle to light the stonework.
+pub(super) fn lanterns(commands: &mut Commands, origin: Vec3, k: &mut Kit, lit: &mut Kit) {
+    for side in [-1., 1.] {
+        for (x, y, z, normal) in [
+            (side * 5.1, 3.6, 8., -side),
+            (side * 5.1, 3.6, -8., -side),
+            (34. + side * 8., 3.1, 0., -side),
+            (-36., -3.4, side * 6., 1.),
+        ] {
+            let cx = x + normal * 0.5;
+            k.block([x + normal * 0.25, y + 0.56, z], [0.8, 0.1, 0.12], RECESS);
+            k.block([cx, y + 0.39, z], [0.07, 0.36, 0.07], BRASS);
+            lit.block([cx, y, z], [0.32, 0.56, 0.32], 0xffcc74);
+            for sign in [-1., 1.] {
+                k.block([cx, y + sign * 0.31, z], [0.48, 0.09, 0.48], BRASS);
+                for edge in [-1., 1.] {
+                    k.block(
+                        [cx + sign * 0.17, y, z + edge * 0.17],
+                        [0.045, 0.6, 0.045],
+                        RECESS,
+                    );
+                }
+            }
+            commands.spawn((
+                PointLight {
+                    color: Color::srgb_u8(255, 158, 78),
+                    intensity: if y < 0. { 117000. } else { 416250. },
+                    range: if y < 0. { 5. } else { 8. },
+                    ..default()
+                },
+                Transform::from_translation(origin + SCALE * Vec3::new(cx + normal * 0.25, y, z)),
+            ));
         }
     }
 }

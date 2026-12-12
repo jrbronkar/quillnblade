@@ -242,6 +242,10 @@ impl ValleyWorld {
     /// Center of the Citadel's crag-top plateau, due north of Oakhaven's gate.
     pub const CITADEL_X: f32 = 0.0;
     pub const CITADEL_Z: f32 = -222.0;
+    /// The upper keep has its own architectural grid above the outer ward.
+    pub const KEEP_Z: f32 = Self::CITADEL_Z - 102.;
+    pub const KEEP_SCALE: f32 = 1.5;
+    pub const KEEP_RISE: f32 = 16.;
     /// Height of the level crag the Citadel stands on, high above the town terrace.
     pub const CITADEL_PLATEAU_Y: f32 = 72.0;
     /// East, west, east, then a short approach to the gate. World x, height, z.

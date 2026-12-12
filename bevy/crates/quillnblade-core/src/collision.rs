@@ -10,7 +10,25 @@ fn in_playable_area(x: f32, z: f32) -> bool {
     if z >= ValleyWorld::CITADEL_FORECOURT_Z {
         return true;
     }
-    let z = z - ValleyWorld::CITADEL_Z;
+    let court = z - ValleyWorld::CITADEL_Z;
+    if court > 22. {
+        return x.abs() <= 3.1;
+    }
+    if court >= -18. {
+        let x = x.abs();
+        // Reflecting basins and the two rows of arcade piers.
+        return x < 40.8
+            && !((12.0..=25.0).contains(&x) && (court - 2.).abs() < 11.)
+            && !((x - 31.).abs() < 1.6
+                && [-14., -6., 2., 10., 18.]
+                    .iter()
+                    .any(|b| (court - b).abs() < 1.6));
+    }
+    if court >= -53. {
+        return x.abs() < 10.;
+    }
+    let z = (z - ValleyWorld::KEEP_Z) / ValleyWorld::KEEP_SCALE;
+    let x = x / ValleyWorld::KEEP_SCALE;
     let west = x < 0.;
     let x = x.abs();
     if x >= 11.1 {
@@ -395,11 +413,11 @@ mod tests {
     #[test]
     fn rampart_against_hall_wall_does_not_eject_player() {
         let world = ValleyWorld::generate(ValleyWorld::DEFAULT_SEED);
-        let p = [10.9, ValleyWorld::CITADEL_Z];
+        let p = [10.9 * ValleyWorld::KEEP_SCALE, ValleyWorld::KEEP_Z];
         let rampart = Collider::Circle {
-            x: 10.,
+            x: 10. * ValleyWorld::KEEP_SCALE,
             z: p[1],
-            radius: 1.,
+            radius: ValleyWorld::KEEP_SCALE,
         };
         assert_eq!(
             world.resolve_collision_with_extra(p, PLAYER_RADIUS, &[rampart]),

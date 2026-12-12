@@ -307,8 +307,7 @@ fn update_player_movement(
     }
 
     rig.pos.y = if rig.pos.z < ValleyWorld::CITADEL_FORECOURT_Z {
-        ValleyWorld::CITADEL_PLATEAU_Y
-            + crate::citadel::hall::level(rig.pos.x, rig.pos.z - ValleyWorld::CITADEL_Z)
+        ValleyWorld::CITADEL_PLATEAU_Y + crate::citadel::elevation(rig.pos.x, rig.pos.z)
     } else {
         ValleyWorld::terrain_height(rig.pos.x, rig.pos.z, world.seed)
     };
@@ -420,7 +419,13 @@ pub(crate) fn update_camera_dive_and_atmosphere(
     let blade_ambient = Vec3::new(0.68, 0.71, 0.86);
     let amb = quill_ambient.lerp(blade_ambient, s);
     ambient.color = Color::srgb(amb.x, amb.y, amb.z);
-    ambient.brightness = 1_150.0 - 570.0 * s;
+    // Let the eye adjust over the gate passage. The crypt receives less sky.
+    let threshold = smooth((ValleyWorld::CITADEL_FORECOURT_Z - rig.pos.z) / 9.);
+    let keep = smooth((ValleyWorld::KEEP_Z + 50. - rig.pos.z) / 12.);
+    let underground =
+        keep * smooth((ValleyWorld::CITADEL_PLATEAU_Y + ValleyWorld::KEEP_RISE - rig.pos.y) / 9.);
+    let moon = threshold * s * (0.52 + 0.48 * keep - 0.45 * underground);
+    ambient.brightness = 1_150.0 - 570.0 * s + 2900. * moon;
 
     if let Ok((mut sun, mut sun_tf)) = key_light_q.single_mut() {
         // ZERO directional shading & ZERO cast shadows in 2D Quill View — pure flat 2D Stardew/Pokemon look!

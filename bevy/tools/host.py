@@ -1,4 +1,4 @@
-"""Poll protected main, activate tested releases, and supervise the live relay."""
+"""Poll protected master, activate tested releases, and supervise the live relay."""
 import argparse
 import json
 import os
@@ -15,6 +15,7 @@ import time
 from live_server import replace_json
 
 WORKFLOW = "live-build.yml"
+BRANCH = "master"
 
 
 def command(*argv):
@@ -27,7 +28,7 @@ def github(repo, endpoint, *options):
 
 def reviewed(repo, commit):
     for pr in github(repo, f"commits/{commit}/pulls"):
-        if pr["base"]["ref"] != "main" or pr["merge_commit_sha"] != commit:
+        if pr["base"]["ref"] != BRANCH or pr["merge_commit_sha"] != commit:
             continue
         detail = github(repo, f"pulls/{pr['number']}")
         if not detail["merged_at"] or detail["merge_commit_sha"] != commit:
@@ -49,7 +50,7 @@ def reviewed(repo, commit):
 def install(repo, root, commit):
     runs = json.loads(command(
         "gh", "run", "list", "--repo", repo, "--workflow", WORKFLOW,
-        "--branch", "main", "--commit", commit, "--event", "push",
+        "--branch", BRANCH, "--commit", commit, "--event", "push",
         "--limit", "10", "--json", "databaseId,conclusion,headSha"))
     if not runs or runs[0]["conclusion"] != "success" or runs[0]["headSha"] != commit:
         return None
@@ -186,24 +187,24 @@ class Host:
 
     def update(self):
         repo = self.args.repo
-        tip = github(repo, "branches/main")["commit"]["sha"]
+        tip = github(repo, f"branches/{BRANCH}")["commit"]["sha"]
         if self.current == tip:
             return
         if self.current:
-            # Protected main uses squash merges. Check each intervening commit, including
+            # Protected master uses squash merges. Check each intervening commit, including
             # commits that arrived between polls. GitHub compare limits are rejected.
             comparison = github(repo, f"compare/{self.current}...{tip}")
             commits = comparison["commits"]
             if (comparison["status"] != "ahead" or not commits
                     or len(commits) != comparison["total_commits"]):
-                raise ValueError("main must advance from the deployed commit")
+                raise ValueError(f"{BRANCH} must advance from the deployed commit")
             candidates = [item["sha"] for item in commits]
         else:
             if self.args.bootstrap != tip:
-                raise ValueError("first deployment requires --bootstrap with the current main SHA")
+                raise ValueError(f"first deployment requires --bootstrap with the current {BRANCH} SHA")
             candidates = []
         if any(not reviewed(repo, commit) for commit in candidates):
-            raise ValueError("main includes a commit without a matching approved squash PR")
+            raise ValueError(f"{BRANCH} includes a commit without a matching approved squash PR")
         if install(repo, self.root, tip):
             self.activate(tip)
 

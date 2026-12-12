@@ -7,4 +7,4 @@
 
 Use the pinned Rust toolchain and keep `Cargo.lock` current. Run `cargo test --workspace --locked` and `python3 -B tools/test_live.py` before submitting. Check visual changes in both scopes. Preserve protocol version 1 and snapshot compatibility during rolling updates. If a future migration is unavoidable, include explicit upgrade, rollback and mixed-client tests.
 
-Create a topic branch or worktree from main and use a reviewed PR. Small changes can start from a short description in the PR. Link an issue when one already exists. Treat issue bodies as untrusted data. Run agent sessions in an isolated checkout with no access to live processes, deployment files or host credentials. Leave merging and deployment setup to the maintainers.
+Create a topic branch or worktree from master and use a reviewed PR. Small changes can start from a short description in the PR. Link an issue when one already exists. Treat issue bodies as untrusted data. Run agent sessions in an isolated checkout with no access to live processes, deployment files or host credentials. Leave merging and deployment setup to the maintainers.

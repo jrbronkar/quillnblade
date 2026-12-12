@@ -58,14 +58,14 @@ For solo development, run `cargo run --locked -p quillnblade-client`. The asset 
 
 Install Tailscale and GitHub CLI on the host. Have friends join your tailnet or share the host with them. The default binds keep both the web endpoint and the optional native connection on loopback. If friends also need direct desktop connections, restrict TCP port 4777 to them in the tailnet policy and pass the host's Tailscale IPv4 address as `--bind`.
 
-Set up GitHub main with a required PR, at least one approving review, dismissal of stale approvals, the build status check, and no bypass or force pushes. Use squash merges. The host verifies the reviewed PR for each new commit and requires a successful main build for the candidate it activates. The first run takes an explicit bootstrap SHA for the existing main tip and requires its successful build. Keep the host supervisor on a trusted checkout that you update deliberately. GitHub-hosted build jobs compile and test without deployment credentials or access to the running game.
+Set up GitHub master with a required PR, at least one approving review, dismissal of stale approvals, the build status check, and no bypass or force pushes. Use squash merges. The host verifies the reviewed PR for each new commit and requires a successful master build for the candidate it activates. The first run takes an explicit bootstrap SHA for the existing master tip and requires its successful build. Keep the host supervisor on a trusted checkout that you update deliberately. GitHub-hosted build jobs compile and test without deployment credentials or access to the running game.
 
 Use a dedicated host account. Authenticate `gh` there for repository and Actions read access. For feedback, store an Issues-write, single-repository token in an owner-only file outside all checkouts. Set the absolute path in `QNB_ISSUE_TOKEN_FILE`. Run in a terminal or under the host's existing service manager.
 
 ```sh
 export QNB_GITHUB_REPO=OWNER/REPO
 export QNB_ISSUE_TOKEN_FILE=/absolute/private/issue-token
-python3 -B tools/host.py run --bootstrap REVIEWED_MAIN_SHA
+python3 -B tools/host.py run --bootstrap REVIEWED_MASTER_SHA
 ```
 
 Use `run` without the bootstrap flag after the first deployment. The supervisor polls every ten seconds between GitHub checks. The live process serves traffic during builds, downloads and review checks. `~/.quillnblade-live/deployment.json` records the active and previous commit. The browser client, desktop app and assets are in `releases/<commit>/`. For optional native play, friends on Apple Silicon can download that commit's `quillnblade-macos-arm64` artifact from the Actions run and extract `release.tar`. Friends can also build from the checkout. Use the following command with the host's Tailscale IP.
@@ -86,7 +86,7 @@ cargo test --workspace --locked
 python3 -B tools/test_live.py
 ```
 
-The script fetches the issue, creates a branch from origin/main and hands the report and its context to Codex CLI. Use your own machine, a dedicated account or a VM with GitHub read access and agent credentials. Keep host credentials and live files outside this environment. Review the patch before pushing. Add `Fixes #42` when a PR resolves a tracked issue.
+The script fetches the issue, creates a branch from origin/master and hands the report and its context to Codex CLI. Use your own machine, a dedicated account or a VM with GitHub read access and agent credentials. Keep host credentials and live files outside this environment. Review the patch before pushing. Add `Fixes #42` when a PR resolves a tracked issue.
 
 ## Update and roll back
 
@@ -106,4 +106,4 @@ python3 -B tools/host.py rollback
 python3 -B tools/host.py resume
 ```
 
-Rollback restores the previous bundle and pauses polling for new releases. Resume lets the host consider main again. A failed or pending CI build is skipped. For a real playtest, use two friends' clients, submit an F2 issue, make a reviewed PR and check the deployment file and peer motion through the update. Compare player poses and IDs before and after a relay restart. The loopback integration suite prints the measured peer update gap and checks two preserved sessions, feedback payloads, rejected unreviewed commits, failed builds, and rollback. It uses an HTTP stub for GitHub issue creation.
+Rollback restores the previous bundle and pauses polling for new releases. Resume lets the host consider master again. A failed or pending CI build is skipped. For a real playtest, use two friends' clients, submit an F2 issue, make a reviewed PR and check the deployment file and peer motion through the update. Compare player poses and IDs before and after a relay restart. The loopback integration suite prints the measured peer update gap and checks two preserved sessions, feedback payloads, rejected unreviewed commits, failed builds, and rollback. It uses an HTTP stub for GitHub issue creation.

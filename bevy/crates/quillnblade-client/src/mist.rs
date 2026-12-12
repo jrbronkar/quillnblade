@@ -1,7 +1,7 @@
-//! Clouds for Blade View. A billowing lavender bank wraps the base of the
-//! Citadel crag, hiding where the rock meets the forest so the castle seems to
-//! rise out of cloud. Higher up, a few dark, slow cloud shapes break up the
-//! flat sky behind the towers.
+//! Fog and clouds for Blade View. Lavender ground fog pools in the hollow at the
+//! foot of the Citadel crag: a level, ragged top, with its base lost behind the
+//! forest, so the crag and castle rise out of it. Higher up, a few dark, slow
+//! cloud shapes break up the flat sky behind the towers.
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
@@ -21,22 +21,28 @@ impl Plugin for MistPlugin {
     }
 }
 
-/// Distance from the Citadel's centre to the bank, and the height of its base.
-const RADIUS: f32 = 112.;
-const HEIGHT: f32 = 26.;
-/// The bank is lighter where it crosses the switchbacks.
+/// Distance from the Citadel's centre to the fog, and the level of its top.
+/// The hollow's floor in front of the crag lies 2–45 units up; the valley walls
+/// either side rise far above `FOG_TOP` and hide the sheets' ends.
+const RADIUS: f32 = 116.;
+const FOG_TOP: f32 = 50.;
+/// Sheets reach this far below their top, so the base is always underground
+/// or behind the trees.
+const FOG_DEPTH: f32 = 56.;
+/// The fog is lighter where it crosses the switchbacks.
 const SWITCHBACK_HALF_WIDTH: f32 = 70.;
-const DENSE_ALPHA: f32 = 0.95;
-const THIN_ALPHA: f32 = 0.7;
+const DENSE_ALPHA: f32 = 0.8;
+const THIN_ALPHA: f32 = 0.55;
 const SKY_ALPHA: f32 = 0.85;
 
 /// Seen from closer than `NEAR_FADE.0` a sheet is gone; by `NEAR_FADE.1` it is whole.
-/// Up close the bank would wash over the road, so the traveler walks out of it.
+/// Up close the fog would wash over the road, so the traveler walks out of it.
 const NEAR_FADE: (f32, f32) = (70., 150.);
 
-/// Lit tops and shaded undersides, as sRGB.
-const BANK_LIGHT: [u8; 3] = [226, 214, 242];
-const BANK_SHADE: [u8; 3] = [138, 126, 176];
+/// Ground fog is one soft lavender, a little lighter along its top.
+const FOG_TOP_TINT: [u8; 3] = [190, 178, 222];
+const FOG_BODY_TINT: [u8; 3] = [160, 150, 200];
+/// Sky clouds: lit tops and shaded undersides, as sRGB.
 const SKY_LIGHT: [u8; 3] = [150, 140, 188];
 const SKY_SHADE: [u8; 3] = [74, 70, 106];
 
@@ -89,9 +95,7 @@ fn spawn_mist(
 ) {
     let seed = world.0.seed;
     let mut rng = SeededRng::new(seed ^ 0xC10D_BA4C);
-    let bank_textures: Vec<_> = (0..3)
-        .map(|k| images.add(cloud_texture(seed ^ k, BANK_LIGHT, BANK_SHADE)))
-        .collect();
+    let fog_textures: Vec<_> = (0..3).map(|k| images.add(fog_texture(seed ^ k))).collect();
     let sky_textures: Vec<_> = (0..3)
         .map(|k| images.add(cloud_texture(seed ^ (k + 7), SKY_LIGHT, SKY_SHADE)))
         .collect();
@@ -124,15 +128,16 @@ fn spawn_mist(
             ));
         };
 
-    // The bank: three overlapping layers ringing the crag's base.
-    let bank = meshes.add(Rectangle::new(92., 34.));
-    let count = 27;
+    // The fog: three overlapping layers across the hollow in front of the crag,
+    // their tops within a few units of one level.
+    let fog = meshes.add(Rectangle::new(110., FOG_DEPTH));
+    let count = 21;
     for i in 0..count {
         let t = i as f32 / (count - 1) as f32;
-        let angle = (-2.0 + 4.0 * t) + fbm_2d(t * 9., 0.5, seed ^ 0x4D15_7000, 2) * 0.15 - 0.075;
+        let angle = (-1.3 + 2.6 * t) + fbm_2d(t * 9., 0.5, seed ^ 0x4D15_7000, 2) * 0.15 - 0.075;
         let layer = (i % 3) as f32;
-        let radius = RADIUS + layer * 9. - 9.;
-        let height = HEIGHT + layer * 8. + angle.abs() * 6.;
+        let radius = RADIUS + layer * 14. - 14.;
+        let height = FOG_TOP - FOG_DEPTH * 0.5 - layer * 3.;
         let x = ValleyWorld::CITADEL_X + radius * angle.sin();
         let alpha = if x.abs() < SWITCHBACK_HALF_WIDTH {
             THIN_ALPHA
@@ -144,7 +149,7 @@ fn spawn_mist(
             radius,
             height,
         };
-        spawn(&bank, &bank_textures[i % 3], drift, alpha, i as f32 * 1.7);
+        spawn(&fog, &fog_textures[i % 3], drift, alpha, i as f32 * 1.7);
     }
 
     // The sky: large dark shapes far behind the towers and the massif.
@@ -161,7 +166,7 @@ fn spawn_mist(
 }
 
 /// Each sheet drifts a little and turns to face the camera. Clouds fade in
-/// with the dive rather than popping on, and the bank thins near the camera.
+/// with the dive rather than popping on, and the fog thins near the camera.
 fn drift_mist(
     time: Res<Time>,
     rig: Res<PlayerRig>,
@@ -196,6 +201,34 @@ fn drift_mist(
 fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+/// A fog sheet: a ragged, wispy top over an even body, with tapered ends.
+/// There is no lower edge to see; the sheet runs on below the ground.
+fn fog_texture(seed: u64) -> Image {
+    let (w, h) = (128usize, 48usize);
+    let mut data = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let u = (x as f32 + 0.5) / w as f32;
+            // Rows below the top edge, in pixels.
+            let edge = 5. + 6. * fbm_2d(u * 7., 0.2, seed ^ 0xF06, 3);
+            let depth = y as f32 + 0.5 - edge;
+            let ends = (u * (1. - u) * 4.).clamp(0., 1.).powf(0.7);
+            let wisp = 0.75 + 0.5 * fbm_2d(u * 18., y as f32 * 0.2, seed ^ 0x3A1, 2);
+            let a = (smoothstep(-1., 6., depth) * ends * wisp).clamp(0., 1.);
+            let a = (a * 4.).round() / 4.;
+            // Lighter along the top few rows.
+            let k = 1. - smoothstep(0., 8., depth);
+            let i = (y * w + x) * 4;
+            for c in 0..3 {
+                let (top, body) = (FOG_TOP_TINT[c] as f32, FOG_BODY_TINT[c] as f32);
+                data[i + c] = (body + (top - body) * k) as u8;
+            }
+            data[i + 3] = (a * 255.) as u8;
+        }
+    }
+    pixel_image(w, h, data)
 }
 
 /// A cumulus strip: overlapping round lobes along a flat base. Each lobe is
@@ -249,6 +282,10 @@ fn cloud_texture(seed: u64, light: [u8; 3], shade: [u8; 3]) -> Image {
             data[i + 3] = (a * 255.) as u8;
         }
     }
+    pixel_image(w, h, data)
+}
+
+fn pixel_image(w: usize, h: usize, data: Vec<u8>) -> Image {
     let mut image = Image::new(
         Extent3d {
             width: w as u32,

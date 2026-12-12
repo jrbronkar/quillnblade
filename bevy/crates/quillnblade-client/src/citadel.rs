@@ -260,41 +260,42 @@ fn portal(k: &mut Kit, lit: &mut Kit) {
     for y in [19.5, 20.7] {
         k.block([0., y, 31.3], [20.5, 0.34, 1.15], EDGE);
     }
-    // The same split sun as the cloak clasp, repeated in the gate and clerestory.
-    // The clerestory sun sits high on the tall keep, clear of the gatehouse roof
-    // when seen from the forecourt below.
-    for (y, z, r) in [(46., 14.42, 7.2)] {
-        lit.add(
-            Cylinder::new(r, 0.22).mesh().resolution(32).build(),
-            [0., y, z],
-            Quat::from_rotation_x(FRAC_PI_2),
-            LIGHT,
-        );
-        for i in 0..24 {
-            let a = i as f32 * TAU / 24.;
-            let rot = Quat::from_rotation_z(-a);
-            k.add(
-                Cuboid::new(r * 0.29, r * 0.15, 0.32).into(),
-                [r * a.sin(), y + r * a.cos(), z + 0.16],
-                rot,
-                BRASS,
-            );
-            if i % 3 == 0 {
-                k.add(
-                    Cuboid::new(r * 0.095, r * 0.94, 0.25).into(),
-                    [0.5 * r * a.sin(), y + 0.5 * r * a.cos(), z + 0.16],
-                    rot,
-                    RECESS,
-                );
-            }
-        }
+}
+
+// The same split sun as the cloak clasp, set high on the keep clerestory
+// clear of the gatehouse roof when seen from the courtyard below.
+fn clerestory_sun(k: &mut Kit, lit: &mut Kit) {
+    let (y, z, r) = (46., 14.42, 7.2);
+    lit.add(
+        Cylinder::new(r, 0.22).mesh().resolution(32).build(),
+        [0., y, z],
+        Quat::from_rotation_x(FRAC_PI_2),
+        LIGHT,
+    );
+    for i in 0..24 {
+        let a = i as f32 * TAU / 24.;
+        let rot = Quat::from_rotation_z(-a);
         k.add(
-            Cuboid::new(r * 0.41, r * 0.41, 0.33).into(),
-            [0., y, z + 0.23],
-            Quat::from_rotation_z(TAU / 8.),
+            Cuboid::new(r * 0.29, r * 0.15, 0.32).into(),
+            [r * a.sin(), y + r * a.cos(), z + 0.16],
+            rot,
             BRASS,
         );
+        if i % 3 == 0 {
+            k.add(
+                Cuboid::new(r * 0.095, r * 0.94, 0.25).into(),
+                [0.5 * r * a.sin(), y + 0.5 * r * a.cos(), z + 0.16],
+                rot,
+                RECESS,
+            );
+        }
     }
+    k.add(
+        Cuboid::new(r * 0.41, r * 0.41, 0.33).into(),
+        [0., y, z + 0.23],
+        Quat::from_rotation_z(TAU / 8.),
+        BRASS,
+    );
 }
 
 /// The castle is built tall: from the crest lookout, 420 units away, it should
@@ -400,6 +401,7 @@ pub fn spawn(
     }
     tower(k, &mut lit, -4., -11., 12., 108. * TALL, 42. * NEEDLE);
     portal(k, &mut lit);
+    clerestory_sun(k, &mut lit);
     let mut floor = Kit::default();
     hall::build(&mut floor, k, &mut lit);
     floor.block([0., -0.1, 27.], [7.6, 0.25, 10.], SLATE);

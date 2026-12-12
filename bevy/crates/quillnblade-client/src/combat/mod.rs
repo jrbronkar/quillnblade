@@ -26,10 +26,15 @@ impl Plugin for CombatPlugin {
                 Update,
                 (
                     handle_encounter_shortcuts.run_if(combat_input_enabled),
+                    blade::start_melee
+                        .after(crate::camera::update_player_movement)
+                        .run_if(combat_input_enabled),
                     quill::handle_quill_drawing_input.run_if(combat_input_enabled),
                     blade::handle_blade_combat_input.run_if(combat_input_enabled),
                     quill::update_ink_constructs_and_vfx,
+                    blade::advance_motion,
                     sentinel::update_hollow_sentinel,
+                    blade::planar_trail,
                     hud::update_combat_hud,
                 )
                     .chain(),

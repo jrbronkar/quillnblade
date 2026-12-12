@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use quillnblade_core::{
     ConcentrationSpell, INK_RAMPART_HALF_THICKNESS, InkStrokeKind, LEY_ANCHOR_XZ, SENTINEL_RADIUS,
-    ScopeVisibility, SentinelPhase, ValleyWorld, classify_stroke, point_to_segment_dist,
+    ScopeVisibility, ValleyWorld, classify_stroke, point_to_segment_dist,
 };
 
 use crate::camera::{MainWorldCamera, PlayerRig, ValleyWorldRes};
@@ -63,7 +63,7 @@ pub fn handle_quill_drawing_input(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     // Only allow 2D Quill input when actually in Quill View and alive.
-    if rig.dive_t >= 0.35 || combat.is_player_dead() {
+    if rig.dive_t >= 0.35 || combat.is_player_dead() || combat.motion.busy() {
         if combat.drawing {
             combat.drawing = false;
             combat.stroke_points.clear();
@@ -90,51 +90,7 @@ pub fn handle_quill_drawing_input(
             }
             return;
         }
-        if combat.blade_swing_cooldown <= 0.0 && combat.resources.spend_stamina(16.0) {
-            combat.blade_swing_cooldown = 0.50;
-            let py = ValleyWorld::terrain_height(player_xz[0], player_xz[1], world.seed);
-            spawn_vfx(
-                &mut commands,
-                &mut meshes,
-                &mut materials,
-                Vec3::new(player_xz[0], py + 0.55, player_xz[1]),
-                Color::srgb(0.84, 0.92, 1.0),
-                Vec3::new(1.4, 0.14, 1.4),
-                Vec3::new(5.8, 0.14, 5.8),
-                0.24,
-                0.2,
-            );
-
-            // Cleave can sever the 2D Healing Ley-Line if standing near it!
-            if combat.sentinel.ley_line_intact() {
-                let d_ley = point_to_segment_dist(player_xz, combat.sentinel.pos, LEY_ANCHOR_XZ);
-                if d_ley <= 3.8 && combat.sentinel.sever_ley_line() {
-                    combat.set_banner("PLANAR CLEAVE SEVERED LEY-LINE! (18s)", 2.2);
-                }
-            }
-
-            if combat.sentinel.is_alive() {
-                let dist = (combat.sentinel.pos[0] - player_xz[0])
-                    .hypot(combat.sentinel.pos[1] - player_xz[1]);
-                if dist <= 4.4 + SENTINEL_RADIUS {
-                    let inside_sigil = sigil_q.iter().any(|(_, s)| {
-                        (combat.sentinel.pos[0] - s.center[0])
-                            .hypot(combat.sentinel.pos[1] - s.center[1])
-                            <= s.radius + SENTINEL_RADIUS
-                    });
-                    let mult: f32 = if inside_sigil { 1.25 } else { 1.0 }
-                        * if combat.sentinel.phase == SentinelPhase::Staggered {
-                            1.3
-                        } else {
-                            1.0
-                        };
-                    let dmg = (16.0_f32 * mult).round();
-                    combat.sentinel.take_damage(dmg);
-                    combat.resources.add_ink_progress(0.35);
-                    combat.set_banner(format!("2D PLANAR CLEAVE ({dmg:.0})"), 1.2);
-                }
-            }
-        }
+        return;
     }
 
     // 1 or Middle-Click: 2D Radial Torch Flare (ignites nearby Cinder Sigils & sears enemies!)
@@ -143,6 +99,7 @@ pub fn handle_quill_drawing_input(
         && combat.resources.spend_stamina(14.0)
     {
         combat.torch_cooldown = 0.75;
+        combat.torch_thrust_timer = combat.torch_thrust_duration;
         combat.combat_dread = 0.0;
         let py = ValleyWorld::terrain_height(player_xz[0], player_xz[1], world.seed);
         spawn_vfx(
@@ -470,11 +427,7 @@ pub fn spawn_ink_rampart(
         .with_children(|wall| {
             // Main obsidian ink-stone wall (2.8 units tall — dramatic in 3D, crisp bar in 2D)
             wall.spawn((
-                Mesh3d(meshes.add(Cuboid::new(
-                    length,
-                    2.8,
-                    INK_RAMPART_HALF_THICKNESS * 2.0,
-                ))),
+                Mesh3d(meshes.add(Cuboid::new(length, 2.8, INK_RAMPART_HALF_THICKNESS * 2.0))),
                 MeshMaterial3d(wall_mat),
                 Transform::from_xyz(0.0, 1.4, 0.0),
             ));

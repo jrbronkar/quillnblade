@@ -10,12 +10,18 @@ use quillnblade_core::{FORECOURT_APPROACH_XZ, ValleyWorld};
 use crate::camera::{PlayerRig, ValleyWorldRes};
 use crate::combat::state::{CinderSigilEntity, CombatState, InkRampartEntity};
 
+// Exploration builds leave the gate unguarded. Opt in for combat playtests.
+const SENTINEL_ENABLED: bool = cfg!(feature = "sentinel-encounter");
+
 pub struct CombatPlugin;
 
 impl Plugin for CombatPlugin {
     fn build(&self, app: &mut App) {
+        if SENTINEL_ENABLED {
+            app.add_systems(Startup, sentinel::spawn_hollow_sentinel);
+        }
         app.init_resource::<CombatState>()
-            .add_systems(Startup, (sentinel::spawn_hollow_sentinel, hud::setup_combat_hud))
+            .add_systems(Startup, hud::setup_combat_hud)
             .add_systems(
                 Update,
                 (
@@ -38,7 +44,7 @@ fn combat_input_enabled(
     !feedback.open && baseline.is_none()
 }
 
-/// Number hotkey `5`: jump straight to the Citadel Forecourt entrance (facing north toward the Sentinel).
+/// Number hotkey `5`: jump straight to the Citadel Forecourt entrance (facing the gate).
 /// Hotkey `R`: reset the Hollow Sentinel encounter cleanly.
 #[allow(clippy::too_many_arguments)]
 fn handle_encounter_shortcuts(
@@ -54,7 +60,7 @@ fn handle_encounter_shortcuts(
         let [ax, az] = FORECOURT_APPROACH_XZ;
         let ay = ValleyWorld::terrain_height(ax, az, world_res.0.seed);
         rig.pos = Vec3::new(ax, ay, az);
-        rig.yaw = 0.0; // Facing north (-Z) toward the Hollow Sentinel & Citadel gate
+        rig.yaw = 0.0; // Facing north (-Z) toward the Citadel gate
         rig.pitch = 0.08;
         rig.jump_offset = 0.0;
         rig.jump_vel = 0.0;

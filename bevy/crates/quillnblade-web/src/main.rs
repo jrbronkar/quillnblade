@@ -1,7 +1,7 @@
 use std::{
     env, fs,
     io::{self, BufRead, BufReader},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
 };
 
@@ -14,12 +14,31 @@ fn require_success(status: ExitStatus, task: &str) -> io::Result<()> {
     Err(io::Error::other(format!("{task} failed ({status})")))
 }
 
+/// Resolve the active `bevy/` checkout root from the runtime working directory,
+/// falling back to the compile-time manifest location when invoked outside a checkout.
+fn resolve_bevy_root(start: &Path, fallback: &Path) -> PathBuf {
+    for dir in start.ancestors() {
+        if dir.join("tools/build-web.sh").is_file() {
+            return dir.to_path_buf();
+        }
+        let nested = dir.join("bevy");
+        if nested.join("tools/build-web.sh").is_file() {
+            return nested;
+        }
+    }
+    fallback.to_path_buf()
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    env::set_current_dir(root)?;
+    let fallback = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = env::current_dir()
+        .map(|cwd| resolve_bevy_root(&cwd, &fallback))
+        .unwrap_or(fallback);
+    env::set_current_dir(&root)?;
 
     let mut build = Command::new("sh");
-    build.arg("tools/build-web.sh").env("CARGO", env!("CARGO"));
+    let cargo = env::var_os("CARGO").unwrap_or_else(|| env!("CARGO").into());
+    build.arg("tools/build-web.sh").env("CARGO", cargo);
     let local_bindgen = Path::new("target/wasm-cli/wasm-bindgen");
     if env::var_os("WASM_BINDGEN").is_none() && local_bindgen.is_file() {
         build.env("WASM_BINDGEN", local_bindgen);
@@ -81,4 +100,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     io::copy(&mut output, &mut io::stdout())?;
     require_success(relay.wait()?, "Browser relay")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = env::temp_dir().join(format!("qnb-web-{label}-{}-{stamp}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn resolves_bevy_root_from_cwd_before_fallback() {
+        let root = temp_dir("cwd");
+        let repo = root.join("checkout");
+        let bevy = repo.join("bevy");
+        let crate_dir = bevy.join("crates/quillnblade-web");
+        fs::create_dir_all(bevy.join("tools")).unwrap();
+        fs::create_dir_all(&crate_dir).unwrap();
+        fs::write(bevy.join("tools/build-web.sh"), "#!/bin/sh\n").unwrap();
+
+        let fallback = root.join("stale/bevy");
+
+        assert_eq!(resolve_bevy_root(&bevy, &fallback), bevy);
+        assert_eq!(resolve_bevy_root(&crate_dir, &fallback), bevy);
+        assert_eq!(resolve_bevy_root(&repo, &fallback), bevy);
+
+        let outside = temp_dir("outside");
+        assert_eq!(resolve_bevy_root(&outside, &fallback), fallback);
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&outside);
+    }
 }

@@ -80,14 +80,73 @@ fn main() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn resolve_assets_dir(start: &std::path::Path, fallback: &std::path::Path) -> std::path::PathBuf {
+    for dir in start.ancestors() {
+        let direct = dir.join("assets");
+        if direct.join("shaders/painterly_post.wgsl").is_file() {
+            return direct;
+        }
+        let nested = dir.join("bevy/assets");
+        if nested.join("shaders/painterly_post.wgsl").is_file() {
+            return nested;
+        }
+    }
+    fallback.to_path_buf()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn resolve_assets_path() -> String {
     if let Ok(path) = std::env::var("QNB_ASSETS") {
         return path;
     }
-    let workspace_assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+    let fallback = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join("assets");
-    workspace_assets.to_string_lossy().into_owned()
+    let resolved = std::env::current_dir()
+        .map(|cwd| resolve_assets_dir(&cwd, &fallback))
+        .unwrap_or(fallback);
+    resolved.to_string_lossy().into_owned()
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod path_tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn resolves_assets_dir_from_cwd_before_fallback() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "qnb-client-assets-{}-{stamp}",
+            std::process::id()
+        ));
+        let repo = root.join("checkout");
+        let bevy = repo.join("bevy");
+        let assets = bevy.join("assets");
+        let crate_dir = bevy.join("crates/quillnblade-client");
+        std::fs::create_dir_all(assets.join("shaders")).unwrap();
+        std::fs::create_dir_all(&crate_dir).unwrap();
+        std::fs::write(assets.join("shaders/painterly_post.wgsl"), "// test\n").unwrap();
+
+        let fallback = root.join("stale/bevy/assets");
+
+        assert_eq!(resolve_assets_dir(&bevy, &fallback), assets);
+        assert_eq!(resolve_assets_dir(&crate_dir, &fallback), assets);
+        assert_eq!(resolve_assets_dir(&repo, &fallback), assets);
+
+        let outside = std::env::temp_dir().join(format!(
+            "qnb-client-outside-{}-{stamp}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&outside).unwrap();
+        assert_eq!(resolve_assets_dir(&outside, &fallback), fallback);
+
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
 }
 
 #[cfg(target_arch = "wasm32")]

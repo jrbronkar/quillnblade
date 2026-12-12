@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/quillnblade-core",
+    "crates/quillnblade-client",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+# Fast debug builds for Bevy: optimize dependencies while keeping our code fast to recompile
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

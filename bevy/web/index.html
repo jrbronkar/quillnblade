@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quill &amp; Blade</title>
+  <style>
+    :root { color-scheme: dark; font: 16px system-ui, sans-serif; }
+    body { margin: 0; background: #141820; }
+    main { max-width: 30rem; margin: 12vh auto; padding: 1rem; }
+    form { display: flex; gap: .6rem; align-items: end; flex-wrap: wrap; }
+    label { display: grid; gap: .35rem; }
+    input, button { font: inherit; padding: .55rem .75rem; }
+    #stage { width: 100vw; height: 100vh; }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+  <main id="lobby">
+    <h1>Quill &amp; Blade</h1>
+    <form id="join">
+      <label>Display name <input id="name" maxlength="40" required autocomplete="nickname"></label>
+      <button>Play</button>
+    </form>
+    <p>WASD to move, Tab to switch views, F2 for feedback.</p>
+    <p id="status" role="status"></p>
+  </main>
+  <div id="stage" hidden><canvas id="game" tabindex="0" aria-label="Quill and Blade game"></canvas></div>
+  <script type="module">
+    const form = document.querySelector("#join");
+    const name = document.querySelector("#name");
+    const status = document.querySelector("#status");
+    const lobby = document.querySelector("#lobby");
+    const stage = document.querySelector("#stage");
+    const button = form.querySelector("button");
+    name.value = sessionStorage.getItem("quillnblade-name") || "";
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const player = name.value.trim();
+      if (!/^[\p{L}\p{N}_ .-]{1,40}$/u.test(player)) {
+        status.textContent = "Use letters, numbers, spaces, underscores, periods or hyphens.";
+        return;
+      }
+      if (button.disabled) return;
+      button.disabled = true;
+      if (!navigator.gpu || !await navigator.gpu.requestAdapter().catch(() => null)) {
+        status.textContent = "A desktop browser with WebGPU enabled is required.";
+        button.disabled = false;
+        return;
+      }
+      status.textContent = "Loading the valley…";
+      try {
+        sessionStorage.setItem("quillnblade-name", player);
+        const { default: init } = await import("./quillnblade.js");
+        stage.hidden = false;
+        lobby.hidden = true;
+        await init();
+        document.querySelector("#game").focus();
+      } catch (error) {
+        console.error(error);
+        stage.hidden = true;
+        lobby.hidden = false;
+        status.textContent = "The game could not start. Refresh to try again.";
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

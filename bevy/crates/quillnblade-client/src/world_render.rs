@@ -1327,7 +1327,8 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
             // Packed-earth valley road: a worn lighter crown between darker
             // verges that blend into the grass. Oakhaven's painted square
             // (`plaza.rs`) converges on these same colours at its edge.
-            if let Some((road_col, weight)) = crate::plaza::earth_road(road_d, patch) {
+            let pale = crate::plaza::crest_pale(z);
+            if let Some((road_col, weight)) = crate::plaza::earth_road(road_d, patch, pale) {
                 col = col.lerp(Vec3::from_array(road_col), weight);
             }
 

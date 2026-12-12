@@ -287,6 +287,9 @@ fn portal(k: &mut Kit, lit: &mut Kit) {
     }
 }
 
+/// Vertical stretch of the castle model.
+const RISE: f32 = 1.35;
+
 pub fn spawn(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -362,11 +365,14 @@ pub fn spawn(
         fog_enabled: false,
         ..default()
     });
+    // Stretch the castle upward only: from the crest lookout, 420 units away, it
+    // should tower over the valley. The footprint, gate and colliders stay put.
+    let rise = Vec3::new(1., RISE, 1.);
     for (kit, material) in [(stone, masonry), (lit, glass)] {
         commands.spawn((
             Mesh3d(meshes.add(kit.finish())),
             MeshMaterial3d(material),
-            Transform::from_translation(pos),
+            Transform::from_translation(pos).with_scale(rise),
         ));
     }
     // Illuminated ribs and ironwork stay readable when looking up from the threshold.
@@ -379,7 +385,7 @@ pub fn spawn(
                 shadows_enabled: false,
                 ..default()
             },
-            Transform::from_translation(pos + Vec3::new(x, 4., 34.)),
+            Transform::from_translation(pos + Vec3::new(x, 4. * RISE, 34.)),
         ));
     }
     // Place a pale disc beyond the far terrain, up and to the west of the towers,

@@ -397,7 +397,7 @@ impl ValleyWorld {
             let (distance, grade) = Self::crest(x, z);
             // The roadbed widens into a lookout at the top of the climb.
             let [cx, _, cz] = Self::CREST_PATH[Self::CREST_PATH.len() - 1];
-            let lookout = 1. - smoothstep(6., 12., (x - cx).hypot(z - cz));
+            let lookout = 1. - smoothstep(4., 9., (x - cx).hypot(z - cz));
             let bed = 1. - smoothstep(Self::ROAD_HALF_WIDTH, 15., distance);
             wild_y += (grade - wild_y) * bed.max(lookout);
         }

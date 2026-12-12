@@ -261,6 +261,7 @@ fn smoothstep(value: f32) -> f32 {
 fn render_travelers(
     time: Res<Time>,
     rig: Res<PlayerRig>,
+    combat: Res<crate::combat::state::CombatState>,
     cast: Res<Cast>,
     procedural: Res<PixelArtAssets>,
     mut travelers: Query<&mut Traveler>,
@@ -310,6 +311,19 @@ fn render_travelers(
             *visibility = visible(card_weight);
             *transform =
                 crate::camera::hero_card(Vec3::ZERO, traveler.left, card_size * card_weight);
+            if !companion {
+                let sign = if traveler.left { 1. } else { -1. };
+                if let crate::combat::state::Motion::Roll { elapsed, .. } = combat.motion {
+                    let tuck = combat.motion.tuck();
+                    transform
+                        .rotate_local_z(sign * std::f32::consts::TAU * smoothstep(elapsed / 0.46));
+                    transform.scale.y *= 1. - 0.42 * tuck;
+                    transform.translation *= 1. - 0.30 * tuck;
+                } else {
+                    let (swing, heavy) = combat.motion.swing();
+                    transform.rotate_local_z(sign * swing * if heavy { 0.58 } else { 0.32 });
+                }
+            }
         }
         if let Ok(mut material) = cards.get_mut(traveler.card) {
             material.0 = if let Some(frames) = &assets.frames {

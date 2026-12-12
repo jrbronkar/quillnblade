@@ -61,7 +61,8 @@ pub fn spawn_hollow_sentinel(
     // 1. Towering 3D/Shared Hollow Sentinel guarding the Citadel gatehouse
     commands
         .spawn((
-            Transform::from_xyz(sx, sy, sz).with_rotation(Quat::from_rotation_y(std::f32::consts::PI)),
+            Transform::from_xyz(sx, sy, sz)
+                .with_rotation(Quat::from_rotation_y(std::f32::consts::PI)),
             Visibility::Inherited,
             ScopeTagged(ScopeVisibility::Shared),
             HollowSentinelRoot,
@@ -317,12 +318,15 @@ pub fn update_hollow_sentinel(
 
                     // 2. Otherwise check melee range against the player
                     if !blocked_by_wall && dist <= 4.9 {
-                        if combat.parry_window_timer > 0.0 {
+                        if combat.motion.evade() {
+                            combat.set_banner("DODGED!", 0.6);
+                        } else if combat.parry_window_timer > 0.0 {
                             // Successful 3D Timed Parry!
                             combat.parry_window_timer = 0.0;
                             combat.resources.add_ink(2);
                             combat.sentinel.apply_stagger(2.6);
-                            let py = ValleyWorld::terrain_height(player_xz[0], player_xz[1], world.seed);
+                            let py =
+                                ValleyWorld::terrain_height(player_xz[0], player_xz[1], world.seed);
                             spawn_vfx(
                                 &mut commands,
                                 &mut meshes,
@@ -342,7 +346,8 @@ pub fn update_hollow_sentinel(
                         } else {
                             let broke_conc = combat.resources.take_damage(22.0);
                             if combat.is_player_dead() {
-                                combat.set_banner("FALLEN AT THE CITADEL — PRESS [R] TO RETRY", 8.0);
+                                combat
+                                    .set_banner("FALLEN AT THE CITADEL — PRESS [R] TO RETRY", 8.0);
                             } else if broke_conc {
                                 combat.set_banner("HIT! CONCENTRATION BROKEN!", 2.0);
                             } else {
@@ -351,7 +356,9 @@ pub fn update_hollow_sentinel(
                         }
                     }
                 }
-                if combat.sentinel.phase == SentinelPhase::Cleave && combat.sentinel.phase_timer <= 0.0 {
+                if combat.sentinel.phase == SentinelPhase::Cleave
+                    && combat.sentinel.phase_timer <= 0.0
+                {
                     combat.sentinel.phase = SentinelPhase::Recovery;
                     combat.sentinel.phase_timer = 1.25;
                 }

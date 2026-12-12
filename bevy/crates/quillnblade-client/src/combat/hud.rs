@@ -638,7 +638,7 @@ pub fn setup_combat_hud(mut commands: Commands, mut images: ResMut<Assets<Image>
         })
         .with_children(|br| {
             br.spawn((
-                Text::new("LMB Draw  ·  RMB Cleave  ·  F Talk  ·  5 Citadel"),
+                Text::new("LMB Draw  ·  RMB Cleave  ·  C Roll  ·  J Slash  ·  K Heavy  ·  F Talk  ·  5 Citadel"),
                 TextFont {
                     font_size: 14.0,
                     ..default()
@@ -852,8 +852,12 @@ pub fn update_combat_hud(
             }
             HudLabel::QuickKeys => {
                 let msg = match rig.target_scope {
-                    Scope::Quill => "LMB Draw  ·  RMB Cleave  ·  F Talk  ·  5 Citadel",
-                    Scope::Blade => "LMB Blade  ·  RMB Parry  ·  F Talk  ·  5 Citadel",
+                    Scope::Quill => {
+                        "LMB Draw  ·  RMB Cleave  ·  C Roll  ·  J Slash  ·  K Heavy  ·  F Talk  ·  5 Citadel"
+                    }
+                    Scope::Blade => {
+                        "LMB Blade  ·  RMB Parry  ·  C Roll  ·  J Slash  ·  K Heavy  ·  F Talk  ·  5 Citadel"
+                    }
                 };
                 if text.0 != msg {
                     text.0 = msg.to_string();

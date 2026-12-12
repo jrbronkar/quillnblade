@@ -8,8 +8,17 @@ use bevy::{
 
 use crate::{camera::PlayerRig, pixel_art::PixelArtAssets};
 
-const MODEL: &str = "characters/traveler.glb";
-const STRIP: &str = "characters/traveler.png";
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Rook,
+    Sable,
+    Tern,
+    Bram,
+    Mira,
+}
+
+#[derive(Resource, Default)]
+struct Cast([TravelerAssets; 5]);
 const FPS: f32 = 10.0;
 const POSES: usize = 12;
 const CARD_SIZE: Vec3 = Vec3::new(2.25, 2.75, 1.0);
@@ -28,8 +37,9 @@ impl Plugin for TravelerPlugin {
     }
 }
 
-#[derive(Resource, Default)]
+#[derive(Default)]
 struct TravelerAssets {
+    path: &'static str,
     gltf: Option<Handle<Gltf>>,
     strip: Option<Handle<Image>>,
     frames: Option<[Handle<StandardMaterial>; POSES]>,
@@ -38,19 +48,29 @@ struct TravelerAssets {
 
 fn load_traveler(mut commands: Commands, assets: Res<AssetServer>) {
     if use_procedural_traveler() {
-        commands.init_resource::<TravelerAssets>();
+        commands.init_resource::<Cast>();
         return;
     }
-    commands.insert_resource(TravelerAssets {
-        gltf: Some(assets.load(MODEL)),
-        strip: Some(assets.load_with_settings(
-            STRIP,
-            |settings: &mut bevy::image::ImageLoaderSettings| {
-                settings.sampler = bevy::image::ImageSampler::nearest();
-            },
-        )),
-        ..default()
-    });
+    commands.insert_resource(Cast(
+        [
+            "characters/traveler.glb",
+            "characters/sable.glb",
+            "characters/tern.glb",
+            "characters/bram.glb",
+            "characters/mira.glb",
+        ]
+        .map(|path| TravelerAssets {
+            path,
+            gltf: Some(assets.load(path)),
+            strip: Some(assets.load_with_settings(
+                path.replace(".glb", ".png"),
+                |settings: &mut bevy::image::ImageLoaderSettings| {
+                    settings.sampler = bevy::image::ImageSampler::nearest();
+                },
+            )),
+            ..default()
+        }),
+    ));
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -70,51 +90,53 @@ fn prepare_traveler(
     images: Res<Assets<Image>>,
     gltfs: Res<Assets<Gltf>>,
     clips: Res<Assets<AnimationClip>>,
-    mut traveler: ResMut<TravelerAssets>,
+    mut cast: ResMut<Cast>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
 ) {
-    if traveler.frames.is_none()
-        && let Some(strip) = &traveler.strip
-        && let Some(image) = images.get(strip)
-        && image.width() == 216
-        && image.height() == 22
-    {
-        traveler.frames = Some(std::array::from_fn(|frame| {
-            // Map the card to pixel centers to keep adjacent cells out of the sample.
-            materials.add(StandardMaterial {
-                base_color_texture: Some(strip.clone()),
-                uv_transform: Affine2::from_scale_angle_translation(
-                    Vec2::new(17. / 216., 21. / 22.),
-                    0.,
-                    Vec2::new((18. * frame as f32 + 0.5) / 216., 0.5 / 22.),
-                ),
-                alpha_mode: AlphaMode::Mask(0.45),
-                unlit: true,
-                cull_mode: None,
-                ..default()
-            })
-        }));
-    }
-    if traveler.model.is_none()
-        && let Some(handle) = &traveler.gltf
-        && matches!(
-            assets.recursive_dependency_load_state(handle),
-            bevy::asset::RecursiveDependencyLoadState::Loaded
-        )
-        && let Some(gltf) = gltfs.get(handle)
-        && let Some(clip) = gltf.animations.first()
-        && clips
-            .get(clip)
-            .is_some_and(|clip| clip.duration() >= 1.1 - f32::EPSILON)
-        && !gltf.scenes.is_empty()
-    {
-        let (graph, node) = AnimationGraph::from_clip(clip.clone());
-        traveler.model = Some((
-            assets.load(GltfAssetLabel::Scene(0).from_asset(MODEL)),
-            graphs.add(graph),
-            node,
-        ));
+    for traveler in &mut cast.0 {
+        if traveler.frames.is_none()
+            && let Some(strip) = &traveler.strip
+            && let Some(image) = images.get(strip)
+            && image.width() == 216
+            && image.height() == 22
+        {
+            traveler.frames = Some(std::array::from_fn(|frame| {
+                // Map the card to pixel centers to keep adjacent cells out of the sample.
+                materials.add(StandardMaterial {
+                    base_color_texture: Some(strip.clone()),
+                    uv_transform: Affine2::from_scale_angle_translation(
+                        Vec2::new(17. / 216., 21. / 22.),
+                        0.,
+                        Vec2::new((18. * frame as f32 + 0.5) / 216., 0.5 / 22.),
+                    ),
+                    alpha_mode: AlphaMode::Mask(0.45),
+                    unlit: true,
+                    cull_mode: None,
+                    ..default()
+                })
+            }));
+        }
+        if traveler.model.is_none()
+            && let Some(handle) = &traveler.gltf
+            && matches!(
+                assets.recursive_dependency_load_state(handle),
+                bevy::asset::RecursiveDependencyLoadState::Loaded
+            )
+            && let Some(gltf) = gltfs.get(handle)
+            && let Some(clip) = gltf.animations.first()
+            && clips
+                .get(clip)
+                .is_some_and(|clip| clip.duration() >= 1.1 - f32::EPSILON)
+            && !gltf.scenes.is_empty()
+        {
+            let (graph, node) = AnimationGraph::from_clip(clip.clone());
+            traveler.model = Some((
+                assets.load(GltfAssetLabel::Scene(0).from_asset(traveler.path)),
+                graphs.add(graph),
+                node,
+            ));
+        }
     }
 }
 
@@ -144,9 +166,11 @@ impl PoseClock {
 
 #[derive(Component)]
 pub struct Traveler {
+    pub role: Role,
     pub card: Entity,
     pub fallback: Option<Entity>,
     pub walking: bool,
+    pub ready: bool,
     pub left: bool,
     pub yaw: f32,
     model: Option<Entity>,
@@ -156,9 +180,11 @@ pub struct Traveler {
 impl Traveler {
     pub fn new(card: Entity, fallback: Option<Entity>) -> Self {
         Self {
+            role: Role::Rook,
             card,
             fallback,
             walking: false,
+            ready: false,
             left: false,
             yaw: 0.,
             model: None,
@@ -174,16 +200,17 @@ struct ModelInstance {
 
 fn attach_models(
     mut commands: Commands,
-    assets: Res<TravelerAssets>,
+    cast: Res<Cast>,
     mut travelers: Query<(Entity, &mut Traveler)>,
 ) {
-    let Some((scene, _, _)) = &assets.model else {
-        return;
-    };
     for (root, mut traveler) in &mut travelers {
+        let Some((scene, _, _)) = &cast.0[traveler.role as usize].model else {
+            continue;
+        };
         if traveler.model.is_none() {
             let model = commands
                 .spawn((
+                    traveler.role,
                     ChildOf(root),
                     SceneRoot(scene.clone()),
                     Transform::default(),
@@ -199,11 +226,15 @@ fn attach_models(
 fn start_model(
     event: On<SceneInstanceReady>,
     mut commands: Commands,
-    assets: Res<TravelerAssets>,
+    cast: Res<Cast>,
+    roles: Query<&Role>,
     children: Query<&Children>,
     players: Query<(), With<AnimationPlayer>>,
 ) {
-    let Some((_, graph, _)) = &assets.model else {
+    let Ok(role) = roles.get(event.entity) else {
+        return;
+    };
+    let Some((_, graph, _)) = &cast.0[*role as usize].model else {
         return;
     };
     let mut initialized = Vec::new();
@@ -230,7 +261,7 @@ fn smoothstep(value: f32) -> f32 {
 fn render_travelers(
     time: Res<Time>,
     rig: Res<PlayerRig>,
-    assets: Res<TravelerAssets>,
+    cast: Res<Cast>,
     procedural: Res<PixelArtAssets>,
     mut travelers: Query<&mut Traveler>,
     instances: Query<&ModelInstance>,
@@ -240,7 +271,12 @@ fn render_travelers(
 ) {
     let blend = smoothstep((rig.dive_t - 0.53) / 0.22);
     for mut traveler in &mut travelers {
-        let companion = traveler.fallback.is_some();
+        let assets = &cast.0[traveler.role as usize];
+        let resident = traveler.role != Role::Rook;
+        if resident && assets.frames.is_none() {
+            continue;
+        }
+        let companion = resident || traveler.fallback.is_some();
         let walking = traveler.walking;
         traveler.clock.advance(time.delta_secs(), walking);
         let (mut frame, mut seek) = traveler.clock.sample();
@@ -255,6 +291,7 @@ fn render_travelers(
                 .map(|instance| (entity, instance))
         });
         let loaded_card = assets.frames.is_some();
+        traveler.ready = loaded_card && (rig.dive_t < 0.7 || instance.is_some());
         let card_weight = if instance.is_none() && !loaded_card {
             if companion {
                 f32::from(rig.dive_t < 0.64)

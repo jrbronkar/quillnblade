@@ -635,7 +635,7 @@ fn draw_shingle_roof(mid: [u8; 4], hi: [u8; 4], dark: [u8; 4]) -> PixelCanvas {
         let y0 = row * 4;
         let offset = (row % 2) * 4;
         // Bold crisp shadow seam under each shingle course
-        c.rect(0, y0 + 3, 32, 1, INK);
+        c.rect(0, y0 + 3, 32, 1, dark);
         for col in 0..4 {
             let x0 = (col * 8 + offset) % 32;
             c.set(x0, y0, dark);
@@ -761,9 +761,9 @@ fn draw_terrain_pixel_detail() -> PixelCanvas {
     let mut c = PixelCanvas::filled(32, 32, [238, 238, 236, 255]);
     for y in 0..32 {
         for x in 0..32 {
-            // Subtle crisp 16x16 tile borders
-            if x % 16 == 0 || y % 16 == 0 {
-                c.set(x, y, [218, 218, 222, 255]);
+            // Staggered half-course joints
+            if (x + (y / 8 % 2) * 8) % 16 == 0 || y % 8 == 0 {
+                c.set(x, y, [223, 224, 230, 255]);
                 continue;
             }
             // Occasional staggered inner stone/grass pixel accents (clean, never noisy!)
@@ -795,4 +795,17 @@ fn draw_ground_shadow_oval() -> PixelCanvas {
         }
     }
     c
+}
+
+/// Feathered sprite shared by chimney wisps and lantern halos.
+pub fn glow_mask() -> Image {
+    let mut c = PixelCanvas::new(32, 32);
+    for y in 0..32 {
+        for x in 0..32 {
+            let d = (x as f32 - 15.5).hypot(y as f32 - 15.5) / 16.;
+            let alpha = (1. - d).max(0.).powi(2);
+            c.set(x, y, [255, 255, 255, (alpha * 255.) as u8]);
+        }
+    }
+    c.into_image(false)
 }

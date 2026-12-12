@@ -48,3 +48,25 @@ The sprite faces east and mirrors in Quill. The GLB faces −Z at yaw zero.
 A shared clock advances either idle poses 0–4 (0.5 s) or walk poses 5–11 (0.7 s).
 The sprite selects the current cell and the GLB interpolates within that loop,
 holding its last key until the loop wraps. Changing scope leaves the clock running.
+
+## Rook and the residents of Oakhaven
+
+See [the visual review](rook/README.md) for scale studies, the cast, the two scopes and motion. Rook uses the original traveler filenames. [Tern, Sable, Bram and Mira](village/README.md) follow short routes and stop for conversations. Each has an idle and walk cycle. These are local scene characters and do not add network players.
+
+Open the corresponding Blender file and edit its named parts and transform keys. Keep the scene's `portrait` custom property. It selects a six-row pixel drawing in `portrait()` in the exporter. The remaining rows use the mesh rays. Preserve the named palette materials or update the drawing lookup when renaming them. The GLB bakes modifiers, including the lining of the cloak.
+
+To check all five from the Bevy directory, run the following in a shell with Nix flakes enabled.
+
+```sh
+set -e
+for actor in traveler sable tern bram mira; do
+    QNB_TRAVELER_SOURCE="$PWD/art/$actor.blend" QNB_TRAVELER_OUT="$PWD/target/$actor" \
+        nix run .#blender -- --background --factory-startup --python-exit-code 1 --python tools/traveler.py
+    for ext in png glb; do
+        cmp "target/$actor/traveler.$ext" "assets/characters/$actor.$ext"
+    done
+done
+python3 -B tools/test_traveler.py
+```
+
+After an intentional art edit, copy the corresponding generated pair into the two actor paths before running the comparison.

@@ -89,7 +89,7 @@ fn smooth(t: f32) -> f32 {
 }
 impl PlayerRig {
     pub fn handoff(&self) -> f32 {
-        smooth((self.dive_t - 0.52) / 0.48)
+        smooth((self.dive_t - 0.32) / 0.68)
     }
     fn heading(&self) -> Quat {
         Quat::from_rotation_y(self.yaw * self.handoff())
@@ -190,9 +190,9 @@ fn update_player_movement(
     let dt = time.delta_secs().min(0.1);
     let world = &world_res.0;
 
-    // 1. Advance continuous camera dive parameter (~0.55s full transition)
+    // 1. Advance continuous camera dive parameter (~0.83s full transition)
     let target_t = rig.target_scope.target_dive_t();
-    let dive_speed = 1.8;
+    let dive_speed = 1.2;
     if (rig.dive_t - target_t).abs() < 0.001 {
         rig.dive_t = target_t;
     } else if rig.dive_t < target_t {
@@ -333,7 +333,7 @@ fn update_local_traveler(
 
 /// Smoothly interpolates between a crisp, flat, virtually-orthographic 2D RPG camera (`t = 0.0`,
 /// zero cast shadows, clean rich pixel colors) and dark massive-scale first-person 3D (`t = 1.0`).
-fn update_camera_dive_and_atmosphere(
+pub(crate) fn update_camera_dive_and_atmosphere(
     rig: Res<PlayerRig>,
     mut ambient: ResMut<AmbientLight>,
     mut cam_q: Query<
@@ -369,29 +369,29 @@ fn update_camera_dive_and_atmosphere(
         camera.clear_color = ClearColorConfig::Custom(Color::srgb(sky.x, sky.y, sky.z));
 
         // Fog: completely clear in 2D Quill View -> atmospheric misty valley haze in 3D Blade View
-        // Light enough (0.0013) that the distant illuminated Citadel looms razor-clear across the whole valley!
+        // Separate the far ridge from near timber without washing out the square.
         let blade_fog_col = Vec3::new(0.29, 0.31, 0.43);
         fog.color = Color::srgba(blade_fog_col.x, blade_fog_col.y, blade_fog_col.z, s);
         fog.directional_light_color = Color::srgba(0.68, 0.66, 0.82, 0.35 * s);
         fog.falloff = FogFalloff::Exponential {
-            density: 0.00135 * s,
+            density: 0.0035 * s,
         };
     }
 
     // Pure flat directionless 2D lighting in Quill View (ZERO 3D polygon normal gradients!)
     // Smoothly shifts to brooding moonlight + directional 3D shading + cast shadows in Blade View!
     let quill_ambient = Vec3::new(1.0, 0.99, 0.96);
-    let blade_ambient = Vec3::new(0.32, 0.35, 0.50);
+    let blade_ambient = Vec3::new(0.68, 0.71, 0.86);
     let amb = quill_ambient.lerp(blade_ambient, s);
     ambient.color = Color::srgb(amb.x, amb.y, amb.z);
-    ambient.brightness = 1_150.0 - 980.0 * s;
+    ambient.brightness = 1_150.0 - 570.0 * s;
 
     if let Ok((mut sun, mut sun_tf)) = key_light_q.single_mut() {
         // ZERO directional shading & ZERO cast shadows in 2D Quill View — pure flat 2D Stardew/Pokemon look!
-        sun.shadows_enabled = s > 0.38;
+        sun.shadows_enabled = s > 0.08;
 
         let quill_sun = Vec3::new(0.85, 0.85, 0.92);
-        let blade_sun = Vec3::new(0.54, 0.58, 0.78);
+        let blade_sun = Vec3::new(0.66, 0.69, 0.89);
         let sc = quill_sun.lerp(blade_sun, s);
         sun.color = Color::srgb(sc.x, sc.y, sc.z);
         // Ramps smoothly from 0.0 (100% flat 2D) -> 4,400 lux (dramatic 3D moonlight)

@@ -57,6 +57,7 @@ impl Plugin for WorldRenderPlugin {
                 update_scope_visibility,
                 update_depth_extrude_unfold,
                 animate_anomalies,
+                crate::hearth::drift.after(crate::camera::update_camera_dive_and_atmosphere),
             ),
         );
     }
@@ -75,6 +76,7 @@ fn spawn_valley_world(
     let world = &world_res.0;
 
     // 0. Build all shared 16-bit pixel-art textures & side-profile hero frames
+    let hearth = crate::hearth::Hearth::new(&mut meshes, &mut images, &mut materials);
     let art = build_pixel_art_assets(&mut images, &mut materials);
 
     // 1. Directional sky light (starts at 0.0 lux in 2D Quill View for 100% flat Stardew/Pokemon lighting!)
@@ -122,6 +124,8 @@ fn spawn_valley_world(
         HeroGroundShadow,
     ));
 
+    crate::village::spawn_residents(&mut commands, &mut meshes, &art, world);
+
     // 4. Reusable pixel-textured architectural meshes (true gabled silhouettes!)
     // Standard cottage: width=5.0, wall_h=3.1, depth=4.6, roof_h=2.5
     let cot_w = 5.0;
@@ -148,6 +152,13 @@ fn spawn_valley_world(
 
     // 5. Spawn Oakhaven & Valley Cottages + Tavern using DepthExtrudeMorph!
     // Exact same pixel-art facades, shingled gable roofs, and glowing leaded windows in 2D AND 3D!
+    let painted = materials.add(StandardMaterial {
+        perceptual_roughness: 0.94,
+        ..default()
+    });
+    let inn = meshes.add(crate::oakhaven::facade(true, false));
+    let cottage = meshes.add(crate::oakhaven::facade(false, false));
+    let apothecary = meshes.add(crate::oakhaven::facade(false, true));
     for c in &world.cottages {
         let pos = Vec3::new(c.x, c.y, c.z);
         let base_scale = Vec3::splat(c.scale);
@@ -185,6 +196,12 @@ fn spawn_valley_world(
                 },
             ))
             .with_children(|p| {
+                let trim = match c.style {
+                    CottageStyle::Tavern => &inn,
+                    CottageStyle::ClayRoof => &cottage,
+                    CottageStyle::SlateRoof => &apothecary,
+                };
+                p.spawn((Mesh3d(trim.clone()), MeshMaterial3d(painted.clone())));
                 if is_tavern {
                     // Lower story (front, back, left, right)
                     spawn_textured_box_walls(
@@ -223,6 +240,7 @@ fn spawn_valley_world(
                     ));
                     // Twin stone masonry chimneys
                     for &cx in &[-2.1, 2.1] {
+                        hearth.chimney(p, Vec3::new(cx, 8., -0.6));
                         p.spawn((
                             Mesh3d(cot_chimney.clone()),
                             MeshMaterial3d(art.stone_masonry.clone()),
@@ -230,6 +248,9 @@ fn spawn_valley_world(
                         ));
                     }
                 } else {
+                    if c.lit_windows && (c.z - world.town_center[1]).abs() < 17. {
+                        hearth.chimney(p, Vec3::new(1.45, cot_h + 2.7, -0.4));
+                    }
                     // Standard half-timbered medieval cottage with true gabled shingled roof
                     spawn_textured_box_walls(
                         p,
@@ -267,6 +288,8 @@ fn spawn_valley_world(
     let gate_roof = meshes.add(build_gable_roof_slopes_mesh(10.8, 1.35, 2.7));
     let fence_card_mesh = meshes.add(Rectangle::new(4.2, 1.8));
 
+    let lamp = meshes.add(crate::oakhaven::lamplight(false));
+    let garden = meshes.add(crate::oakhaven::lamplight(true));
     for prop in &world.town_props {
         let pos = Vec3::new(prop.x, prop.y, prop.z);
         match prop.kind {
@@ -283,6 +306,10 @@ fn spawn_valley_world(
                         },
                     ))
                     .with_children(|p| {
+                        p.spawn((
+                            Mesh3d(meshes.add(crate::oakhaven::canopy())),
+                            MeshMaterial3d(painted.clone()),
+                        ));
                         // Pixel-textured stone brick well basin
                         p.spawn((
                             Mesh3d(meshes.add(Cylinder::new(1.35, 1.25))),
@@ -357,6 +384,13 @@ fn spawn_valley_world(
                         },
                     ))
                     .with_children(|p| {
+                        hearth.lamp(p, prop.x);
+                        let bed = if prop.z > world.town_center[1] {
+                            &garden
+                        } else {
+                            &lamp
+                        };
+                        p.spawn((Mesh3d(bed.clone()), MeshMaterial3d(painted.clone())));
                         p.spawn((
                             Mesh3d(meshes.add(Cuboid::new(0.2, 3.4, 0.2))),
                             MeshMaterial3d(art.iron_dark.clone()),
@@ -585,6 +619,15 @@ fn spawn_valley_world(
     });
 
     for sigil in &world.quill_sigils {
+        if sigil.label == "Hearthward Seal" {
+            commands.spawn((
+                Mesh3d(meshes.add(crate::oakhaven::hearthward(sigil.radius))),
+                MeshMaterial3d(painted.clone()),
+                Transform::from_xyz(sigil.x, sigil.y + 0.08, sigil.z),
+                ScopeTagged(sigil.visibility),
+            ));
+            continue;
+        }
         commands
             .spawn((
                 Transform::from_xyz(sigil.x, sigil.y + 0.16, sigil.z),
@@ -1339,8 +1382,8 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
             let slope = 1.0 - n.y.clamp(0.0, 1.0);
 
             // Clean Stardew/Pokemon emerald meadow palette (two crisp grass tones instead of blurry noise)
-            let grass_bright = Vec3::new(0.28, 0.48, 0.23);
-            let grass_deep = Vec3::new(0.21, 0.39, 0.19);
+            let grass_bright = Vec3::new(0.15, 0.32, 0.18);
+            let grass_deep = Vec3::new(0.10, 0.21, 0.16);
             let mut col = if patch > 0.52 {
                 grass_bright
             } else {
@@ -1377,8 +1420,20 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
                 let border = if town_d > 12.2 { 0.78 } else { 1.0 };
                 let checker = (((tile_x * 0.5) as i32 + (tile_z * 0.5) as i32) & 1) as f32;
                 let cobble_col =
-                    Vec3::new(0.56, 0.53, 0.48).lerp(Vec3::new(0.63, 0.60, 0.54), checker) * border;
-                col = cobble_col;
+                    Vec3::new(0.43, 0.37, 0.37).lerp(Vec3::new(0.49, 0.44, 0.4), checker) * border;
+                let lane = (1. - road_d / 4.5).clamp(0., 1.);
+                col = cobble_col.lerp(Vec3::new(0.63, 0.49, 0.34), lane * 0.75);
+                // Contact wash under walls, visible even in flat map lighting.
+                for house in &world.cottages {
+                    let local = Vec2::new(x - house.x, z - house.z).abs() / house.scale;
+                    let footprint = if house.style == CottageStyle::Tavern {
+                        Vec2::new(3.4, 2.8)
+                    } else {
+                        Vec2::new(2.5, 2.3)
+                    };
+                    let edge = (local - footprint).max(Vec2::ZERO).length();
+                    col *= 0.49 + 0.51 * (edge / 2.3).min(1.);
+                }
             }
 
             colors.push([col.x, col.y, col.z, 1.0]);

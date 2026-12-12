@@ -1,9 +1,12 @@
 mod baseline;
 mod camera;
+mod hearth;
 mod live;
+mod oakhaven;
 mod pixel_art;
 mod post_process;
 mod traveler;
+mod village;
 mod viewmodel;
 mod world_render;
 
@@ -61,6 +64,7 @@ fn main() {
         WorldRenderPlugin,
         ViewmodelPlugin,
         traveler::TravelerPlugin,
+        village::VillagePlugin,
         live::LivePlugin,
     ))
     .run();

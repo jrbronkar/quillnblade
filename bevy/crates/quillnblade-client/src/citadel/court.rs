@@ -231,6 +231,17 @@ pub(super) fn spawn(
     for i in 0..72 {
         let z = -18.25 - i as f32 * 0.5;
         let h = rise(z);
+        for side in [-1., 1.] {
+            let phase = i as f32 * 0.31 + side;
+            if phase.sin() > 0.06 {
+                approach::fronds(
+                    &mut base,
+                    Vec3::new(side * (9.87 + phase.cos() * 0.37), h, z),
+                    phase,
+                );
+                base.block([side * 10.02, h + 0.025, z], [0.64, 0.08, 0.5], 0x405b40);
+            }
+        }
         base.block(
             [0., h - 12., z],
             [21., 24., 0.5],

@@ -419,8 +419,8 @@ pub(crate) fn update_camera_dive_and_atmosphere(
     let blade_ambient = Vec3::new(0.68, 0.71, 0.86);
     let amb = quill_ambient.lerp(blade_ambient, s);
     ambient.color = Color::srgb(amb.x, amb.y, amb.z);
-    // Let the eye adjust over the gate passage. The crypt receives less sky.
-    let threshold = smooth((ValleyWorld::CITADEL_FORECOURT_Z - rig.pos.z) / 9.);
+    // Let the eye adjust on the approach to the first stair. The crypt receives less sky.
+    let threshold = smooth((ValleyWorld::ASCENT_FOOT_Z + 15. - rig.pos.z) / 18.);
     let keep = smooth((ValleyWorld::KEEP_Z + 50. - rig.pos.z) / 12.);
     let underground =
         keep * smooth((ValleyWorld::CITADEL_PLATEAU_Y + ValleyWorld::KEEP_RISE - rig.pos.y) / 9.);

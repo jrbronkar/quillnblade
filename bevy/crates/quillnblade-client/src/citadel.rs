@@ -2,6 +2,7 @@
 //! Keep the distant silhouette and the walk-up gate in the same geometry.
 use crate::oakhaven::Kit;
 use quillnblade_core::ValleyWorld;
+mod approach;
 mod court;
 const SCALE: f32 = ValleyWorld::KEEP_SCALE;
 
@@ -476,42 +477,7 @@ pub fn spawn(
     ));
 }
 
-/// Paired gilded milestones show the next bend even when the road turns
-/// out of the first-person view. Keep their bases outside the walking lane.
-pub fn milestones(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    seed: u64,
-) {
-    use quillnblade_core::ValleyWorld;
-    let mut posts = Kit::default();
-    for segment in ValleyWorld::ASCENT_PATH.windows(2) {
-        let a = Vec3::from_array(segment[0]).xz();
-        let b = Vec3::from_array(segment[1]).xz();
-        let count = (a.distance(b) / 13.).ceil() as usize;
-        let normal = (b - a).normalize().perp();
-        for i in 1..count {
-            for side in [-1., 1.] {
-                let p = a.lerp(b, i as f32 / count as f32) + normal * 5.1 * side;
-                if ValleyWorld::road_distance(p.x, p.y, seed) < 4.8 {
-                    continue;
-                }
-                let y = ValleyWorld::terrain_height(p.x, p.y, seed);
-                posts.block([p.x, y + 0.22, p.y], [0.52, 1.9, 0.52], SLATE);
-                posts.block([p.x, y + 1.12, p.y], [0.6, 0.23, 0.6], LIGHT);
-                posts.block([p.x, y + 1.32, p.y], [0.66, 0.19, 0.66], BASALT);
-            }
-        }
-    }
-    commands.spawn((
-        Mesh3d(meshes.add(posts.finish())),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            unlit: true,
-            ..default()
-        })),
-    ));
-}
+pub(crate) use approach::spawn as spawn_approach;
 
 #[derive(Component)]
 pub(crate) struct Shell;

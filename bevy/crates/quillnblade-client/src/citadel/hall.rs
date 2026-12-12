@@ -318,6 +318,7 @@ fn wings(low: &mut Kit, k: &mut Kit, lit: &mut Kit) {
             lit.block([x, 2. * y - 1.9, -9.6], [0.09, 0.19, 0.09], LIGHT);
         }
     }
+    chapel_icon(low, k, lit);
     for i in -4..=4 {
         let x = 34. + i as f32 * 1.26;
         let h = 11. - (i as f32).abs() * 1.45;
@@ -325,7 +326,7 @@ fn wings(low: &mut Kit, k: &mut Kit, lit: &mut Kit) {
             lit.block(
                 [x, 3. + (j as f32 + 0.5) * h / 8., -11.88],
                 [1.04, h / 8. - 0.09, 0.15],
-                [0x88385c, 0xf6a658, 0x7466ac, 0x487996][((i + j + 4) % 4) as usize],
+                [0x482b54, 0x613557, 0x39345e, 0x294169][((i + j + 4) % 4) as usize],
             );
         }
         for s in [-1., 1.] {
@@ -442,6 +443,120 @@ pub(super) fn lanterns(commands: &mut Commands, origin: Vec3, k: &mut Kit, lit: 
                 },
                 Transform::from_translation(origin + SCALE * Vec3::new(cx + normal * 0.25, y, z)),
             ));
+        }
+    }
+}
+
+// The Keeper of the Last Light. Mirror one half of the leaded window
+// around the central seam, with the brightest glass reserved for the sun.
+fn chapel_icon(low: &mut Kit, k: &mut Kit, lit: &mut Kit) {
+    let pane = [
+        "......g.........",
+        "....ggggg.......",
+        "..gg.....gg.....",
+        ".g...g.g...g....",
+        "g...ggggg...g...",
+        "g...gwwwg...g...",
+        "g...hdddh...g...",
+        ".g..hdsdh..g....",
+        "..g.hhshh.g.....",
+        "...ggbhbgg......",
+    ];
+    // A radiant nimbus, drawn in front of the central lancets.
+    for (row, line) in pane.iter().enumerate() {
+        for (col, pixel) in line.bytes().enumerate() {
+            let color = match pixel {
+                b'g' => 0xffb851,
+                b'w' => 0xffefb2,
+                b'h' => 0x271c3d,
+                b'd' => 0x64384b,
+                b's' => 0xfda366,
+                b'b' => 0x62a7b5,
+                _ => continue,
+            };
+            lit.block(
+                [
+                    34. + (col as f32 - 6.) * 0.315,
+                    12.82 - row as f32 * 0.315,
+                    -11.45,
+                ],
+                [0.307, 0.307, 0.08],
+                color,
+            );
+        }
+    }
+    for s in [-1., 1.] {
+        // Feathered wings climb the outer panes.
+        for feather in 0..6 {
+            let f = feather as f32;
+            let root = Vec3::new(34. + s * 0.8, 8.95 - f * 0.46, -11.55);
+            let elbow = Vec3::new(34. + s * (2.9 - 0.1 * f), 9.28 - f * 0.64, -11.55);
+            let tip = Vec3::new(34. + s * (5.05 - 0.42 * f), 10.86 - f * 1.13, -11.55);
+            for (a, b) in [(root, elbow), (elbow, tip)] {
+                limb(
+                    lit,
+                    a,
+                    b,
+                    0.32,
+                    [0xffde93, 0xec9861, 0xc36455, 0x964765, 0x87567d, 0x697295][feather],
+                );
+            }
+        }
+        // Robes and embroidered orphreys.
+        for row in 0..22 {
+            let w = 0.56 + row as f32 * 0.078;
+            let y = 9.76 - row as f32 * 0.30;
+            lit.block(
+                [34. + s * w * 0.5, y, -11.24],
+                [w, 0.295, 0.1],
+                if row % 4 == 0 { 0x214779 } else { 0x24608a },
+            );
+            for (u, color) in [(0.4, 0x4599ab), (0.94, 0xe5a353)] {
+                lit.block([34. + s * w * u, y, -11.14], [0.16, 0.29, 0.08], color);
+            }
+        }
+        let shoulder = Vec3::new(34. + 0.75 * s, 9.52, -10.99);
+        let elbow = Vec3::new(34. + 1.46 * s, 7.08, -10.99);
+        limb(lit, shoulder, elbow, 0.42, 0x5395aa);
+        limb(
+            lit,
+            elbow,
+            Vec3::new(34. + s * 0.46, 7.58, -10.99),
+            0.27,
+            0xffc887,
+        );
+        // Pendants echo the same broken disc on either side of the altar.
+        let x = 34. + s * 6.75;
+        k.block([x, 7.4, -11.62], [1.9, 9., 0.18], 0x742942);
+        k.block([x, 12., -11.54], [2.42, 0.16, 0.3], BRASS);
+        for edge in [-1., 1.] {
+            k.block([x + edge * 0.84, 7.4, -11.48], [0.08, 9., 0.09], BRASS);
+        }
+        sun_icon(lit, x, 8.6, -11.35, 0.65);
+    }
+    sun_icon(lit, 34., 8.44, -10.62, 1.08);
+    sun_icon(low, 34., 1.43, -8.89, 0.43);
+}
+
+fn sun_icon(k: &mut Kit, x: f32, y: f32, z: f32, r: f32) {
+    for i in 0..16 {
+        let a = i as f32 * TAU / 16.;
+        let (s, c) = a.sin_cos();
+        k.add(
+            Cuboid::new(r * 0.12, r * if i % 2 == 0 { 0.46 } else { 0.24 }, 0.05).into(),
+            [x + r * s, y + r * c, z],
+            Quat::from_rotation_z(-a),
+            0xffbd55,
+        );
+    }
+    for i in 1..=5 {
+        let d = i as f32 * 0.13;
+        for side in [-1., 1.] {
+            k.block(
+                [x + side * d * r, y, z],
+                [0.125 * r, 2. * r * (0.49 - d * d).sqrt(), 0.07],
+                0xffefaf,
+            );
         }
     }
 }

@@ -93,7 +93,7 @@ fn spawn_valley_world(
     ));
 
     // 2. Procedural pixel-tiled valley + Oakhaven cobblestone square + northern mountain massif
-    crate::citadel::milestones(&mut commands, &mut meshes, &mut materials, world.seed);
+    crate::citadel::spawn_approach(&mut commands, &mut meshes, &mut materials, world.seed);
     let terrain_mesh = build_terrain_mesh(world);
     commands.spawn((
         Mesh3d(meshes.add(terrain_mesh)),
@@ -1264,7 +1264,12 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
         for ix in 0..nx {
             let x = axis(ix, 128, x_max, 76, 1.);
             let y = ValleyWorld::terrain_height(x, z, world.seed);
-            positions.push([x, y, z]);
+            // Sink the roadbed just under the stair treads. Player movement
+            // follows the original smooth grade to avoid camera chatter.
+            let road_d = ValleyWorld::road_distance(x, z, world.seed);
+            let stair = smoothstep(-87., -92., z) * smoothstep(-191., -186., z);
+            let bed = stair * (1. - smoothstep(3.8, 5.6, road_d));
+            positions.push([x, y - 0.23 * bed, z]);
 
             let eps = 1.15;
             let hl = ValleyWorld::terrain_height(x - eps, z, world.seed);
@@ -1280,7 +1285,6 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
             // Snap biome transitions cleanly onto a 2.0-unit 2D RPG tile grid (crisp Pokemon/Stardew edges!)
             let tile_x = (x * 0.5).round() * 2.0;
             let tile_z = (z * 0.5).round() * 2.0;
-            let road_d = ValleyWorld::road_distance(x, z, world.seed);
             let patch = quillnblade_core::rng::fbm_2d(
                 tile_x * 0.055,
                 tile_z * 0.055,
@@ -1329,7 +1333,8 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
             // (`plaza.rs`) converges on these same colours at its edge.
             let pale = crate::plaza::crest_pale(z);
             if let Some((road_col, weight)) = crate::plaza::earth_road(road_d, patch, pale) {
-                col = col.lerp(Vec3::from_array(road_col), weight);
+                let stone = Vec3::new(0.19, 0.22, 0.27) * (0.8 + patch * 0.35);
+                col = col.lerp(Vec3::from_array(road_col).lerp(stone, stair), weight);
             }
 
             let apron = ValleyWorld::citadel_forecourt_distance(x, z);
@@ -1337,7 +1342,7 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
                 col = if apron > 9. {
                     Vec3::new(0.23, 0.22, 0.27)
                 } else {
-                    Vec3::new(0.49, 0.42, 0.37)
+                    Vec3::new(0.26, 0.29, 0.36)
                 };
             }
 

@@ -3,7 +3,9 @@ resolver = "2"
 members = [
     "crates/quillnblade-core",
     "crates/quillnblade-client",
+    "crates/quillnblade-web",
 ]
+default-members = ["crates/quillnblade-web"]
 
 [workspace.package]
 version = "0.1.0"

@@ -25,6 +25,7 @@
             "clippy"
             "rustfmt"
           ];
+          targets = [ "wasm32-unknown-unknown" ];
         };
 
         linuxLibs = with pkgs; [
@@ -61,6 +62,8 @@
           nativeBuildInputs = with pkgs; [
             rustToolchain
             pkg-config
+            python3
+            wasm-bindgen-cli_0_2_129
           ];
 
           buildInputs = runtimeLibs;
@@ -72,9 +75,10 @@
             (pkgs.lib.makeLibraryPath linuxLibs);
 
           shellHook = ''
-            echo "Quill & Blade Nix devShell ready ($(rustc --version))"
-            echo "  cargo run   — launch the shifting-perspective valley sandbox"
-            echo "  cargo test  — run workspace tests"
+            echo "Quill & Blade Nix devShell ready ($(rustc --version), $(wasm-bindgen --version))"
+            echo "  cargo run                        — build and launch the browser game"
+            echo "  cargo run -p quillnblade-client  — launch the native desktop client"
+            echo "  cargo test --workspace           — run workspace tests"
           '';
         };
       }

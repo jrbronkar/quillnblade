@@ -89,6 +89,33 @@ def create():
     bpy.ops.wm.save_as_mainfile(filepath=str(source), compress=True)
 
 
+def portrait(mask, frame):
+    # Tiny profiles need a consistent brow, eye and scarf through subpixel
+    # head motion. Keep these clusters in the same palette as the model.
+    role = scene.get("portrait")
+    if not role:
+        return
+    palette = dict(i="Ink", g="Brass", o="Ochre", a="Saffron", t="River",
+                   d="Deep", l="Ivory", s="Skin", h="Hair", r="Vermilion",
+                   m="Silver", b="Slate", w="Claret")
+    profiles = {
+        "traveler": ["oo.....", ".oooo..", "..aooog", "..aoiii", "..aoi!i", "..dttt."],
+        "sable":   [".rrr...", "r..bmm.", "...bmmm", "...bggg", "...bmsi", "...wrr."],
+        "tern":    [".......", "..hh...", "..hhhh.", "..hhhs.", "..hhsi.", "..haoo."],
+    }
+    for key in list(mask):
+        if key[1] >= 13:
+            del mask[key]
+    for row, line in enumerate(profiles[role]):
+        for col, token in enumerate(line):
+            if token == ".":
+                continue
+            if token == "!":
+                token = "i" if frame == 3 else "l"
+            mat = bpy.data.materials[palette[token]]
+            mask[5+col, 18-row] = list(mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value)
+
+
 def bake():
     # Orthographic pixel centers, flat-shaded without GPU or antialiasing.
     w, h = 18, 22
@@ -108,6 +135,7 @@ def bake():
                     shade = .62 + .38*max(0, normal.dot(Vector((.45,.45,.77))))
                     color = mat.node_tree.nodes.get('Principled BSDF').inputs['Base Color'].default_value
                     mask[x,y] = [v*shade for v in color[:3]]+[1.]
+        portrait(mask, frame)
         assert any(y == 1 for x,y in mask), "Check boot contact"
         for y in range(h):
             for x in range(w):
@@ -131,6 +159,6 @@ else:
     create()
 scene.frame_set(1)
 bpy.ops.export_scene.gltf(filepath=str(out/"traveler.glb"), export_format="GLB",
-                          export_animation_mode="SCENE", export_frame_range=True,
+                          export_apply=True, export_animation_mode="SCENE", export_frame_range=True,
                           export_anim_scene_split_object=False, export_anim_slide_to_zero=True)
 bake()

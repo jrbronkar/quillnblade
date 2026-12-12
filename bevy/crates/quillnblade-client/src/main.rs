@@ -1,6 +1,7 @@
 mod baseline;
 mod camera;
 mod live;
+mod oakhaven;
 mod pixel_art;
 mod post_process;
 mod traveler;

@@ -9,12 +9,20 @@ FIXTURE = Path(__file__).resolve().parents[1] / "assets" / "characters"
 
 class TravelerContract(unittest.TestCase):
     def test_sprite_strip(self):
-        data = (FIXTURE / "traveler.png").read_bytes()
+        for name in ("traveler", "sable", "tern"):
+            with self.subTest(name=name):
+                self.check_strip((FIXTURE / f"{name}.png").read_bytes())
+
+    def check_strip(self, data):
         self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
         self.assertEqual(struct.unpack_from(">IIBB", data, 16), (216, 22, 8, 6))
 
     def test_model_pose_timeline_and_palette(self):
-        data = (FIXTURE / "traveler.glb").read_bytes()
+        for name in ("traveler", "sable", "tern"):
+            with self.subTest(name=name):
+                self.check_model((FIXTURE / f"{name}.glb").read_bytes())
+
+    def check_model(self, data):
         self.assertEqual(struct.unpack_from("<4sII", data), (b"glTF", 2, len(data)))
         size, tag = struct.unpack_from("<I4s", data, 12)
         self.assertEqual(tag, b"JSON")

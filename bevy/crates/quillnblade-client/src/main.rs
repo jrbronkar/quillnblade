@@ -9,6 +9,7 @@ mod oakhaven;
 mod pixel_art;
 mod plaza;
 mod post_process;
+mod region_overlay;
 mod traveler;
 mod village;
 mod viewmodel;
@@ -70,6 +71,7 @@ fn main() {
         combat::CombatPlugin,
         traveler::TravelerPlugin,
         village::VillagePlugin,
+        region_overlay::RegionOverlayPlugin,
         live::LivePlugin,
     ))
     .run();

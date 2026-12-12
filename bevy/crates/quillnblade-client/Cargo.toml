@@ -18,6 +18,7 @@ bevy = { version = "0.17.3", default-features = false, features = [
     "animation",
     "bevy_gltf",
     "png",
+    "reflect_auto_register",
     "bevy_camera",
     "bevy_color",
     "bevy_core_pipeline",

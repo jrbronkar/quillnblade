@@ -183,7 +183,12 @@ fn attach_models(
     for (root, mut traveler) in &mut travelers {
         if traveler.model.is_none() {
             let model = commands
-                .spawn((ChildOf(root), SceneRoot(scene.clone()), Visibility::Hidden))
+                .spawn((
+                    ChildOf(root),
+                    SceneRoot(scene.clone()),
+                    Transform::default(),
+                    Visibility::Hidden,
+                ))
                 .observe(start_model)
                 .id();
             traveler.model = Some(model);
@@ -196,7 +201,7 @@ fn start_model(
     mut commands: Commands,
     assets: Res<TravelerAssets>,
     children: Query<&Children>,
-    mut players: Query<(), With<AnimationPlayer>>,
+    players: Query<(), With<AnimationPlayer>>,
 ) {
     let Some((_, graph, _)) = &assets.model else {
         return;

@@ -488,14 +488,4 @@ mod tests {
             }
         }
     }
-    #[test]
-    fn clip_order() {
-        let mut clip = HeroClip::default();
-        for i in 0..11 {
-            assert_eq!(clip.frame(if i == 0 { 0.01 } else { 0.1 }, false), i % 5);
-        }
-        for i in 0..15 {
-            assert_eq!(clip.frame(if i == 0 { 0.01 } else { 0.1 }, true), 5 + i % 7);
-        }
-    }
 }

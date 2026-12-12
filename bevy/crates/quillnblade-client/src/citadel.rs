@@ -382,7 +382,8 @@ pub fn spawn(
             Transform::from_translation(pos + Vec3::new(x, 4., 34.)),
         ));
     }
-    // Place a pale disc beyond the far terrain, behind the tallest roof.
+    // Place a pale disc beyond the far terrain, up and to the west of the towers,
+    // so the summit stands clear against the clouds.
     commands.spawn((
         Mesh3d(meshes.add(Sphere::new(109.))),
         MeshMaterial3d(materials.add(StandardMaterial {
@@ -391,7 +392,7 @@ pub fn spawn(
             fog_enabled: false,
             ..default()
         })),
-        Transform::from_translation(pos + Vec3::new(-34., 195., -235.)),
+        Transform::from_translation(pos + Vec3::new(-175., 215., -235.)),
     ));
 }
 

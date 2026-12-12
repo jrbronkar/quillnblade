@@ -73,13 +73,16 @@ fn linear_to_srgb(c: f32) -> f32 {
 /// the square's edge matches the ground it fades into. `patch` is the seeded
 /// two-unit tile noise and `road_d` the distance to the road.
 pub fn meadow(patch: f32, road_d: f32) -> [f32; 3] {
-    let grass = if patch > 0.52 {
-        [0.15, 0.32, 0.18]
+    // Strokes grouped in olive, mid green and blue-green.
+    let grass = if patch > 0.6 {
+        [0.19, 0.30, 0.12]
+    } else if patch > 0.42 {
+        [0.14, 0.29, 0.16]
     } else {
-        [0.10, 0.21, 0.16]
+        [0.09, 0.22, 0.19]
     };
     let forest_t = ((road_d - 20.0) / 36.0).clamp(0.0, 1.0) * 0.72;
-    mix(grass, [0.13, 0.25, 0.15], forest_t)
+    mix(grass, [0.12, 0.24, 0.16], forest_t)
 }
 
 /// Linear colour and blend weight of the packed-earth road, or `None` off it.
@@ -160,8 +163,8 @@ struct Painter<'a> {
     vertices: Vec<Vec<Rgb>>,
 }
 
-/// Row spacing of the terrain mesh over the town (see `build_terrain_mesh`).
-const ROW: f32 = (150. + 76.) / (324 - 185) as f32;
+/// Row spacing of the terrain mesh's town band, 139 rows from z = -76 to 150 (see `build_terrain_mesh`).
+const ROW: f32 = (150. + 76.) / 139.;
 fn row_of(z: f32) -> f32 {
     (z + 76.) / ROW
 }
@@ -232,10 +235,8 @@ impl<'a> Painter<'a> {
         let patch = fbm_2d(tile.x * 0.055, tile.y * 0.055, self.seed ^ 0x55AA_1234, 3);
         let road_d = ValleyWorld::road_distance(x, z, self.seed);
         let mut lin = meadow(patch, road_d);
-        if z < 134. {
-            if let Some((road, w)) = earth_road(road_d, patch) {
-                lin = mix(lin, road, w);
-            }
+        if let Some((road, w)) = earth_road(road_d, patch) {
+            lin = mix(lin, road, w);
         }
         lin
     }

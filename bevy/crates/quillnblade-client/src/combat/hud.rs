@@ -320,10 +320,10 @@ pub fn update_combat_hud(
     if let Ok(mut hint) = hint_text_q.single_mut() {
         let msg = match rig.target_scope {
             Scope::Quill => {
-                "QUILL (2D): [LMB Drag] Wall/Sigil | [RMB] Cleave | [F] Torch | [Click] Pin/Cut | [5] Citadel | [2] Feedback"
+                "QUILL (2D): [LMB Drag] Wall/Sigil | [RMB] Cleave | [1] Torch | [Click] Pin/Cut | [5] Citadel | [2] Feedback"
             }
             Scope::Blade => {
-                "BLADE (3D): [LMB] Swing (Aim Up = Crit) | [RMB] Parry (+2 Ink) | [F] Torch Ignite | [5] Citadel | [2] Feedback"
+                "BLADE (3D): [LMB] Swing (Aim Up = Crit) | [RMB] Parry (+2 Ink) | [1] Torch Ignite | [5] Citadel | [2] Feedback"
             }
         };
         if hint.0 != msg {

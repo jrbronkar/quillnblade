@@ -1231,10 +1231,12 @@ fn animate_anomalies(
 /// meadow tiles, winding valley road, pine slopes, and colossal northern mountain massif.
 fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
     let nx: usize = 257;
-    let nz: usize = 324;
+    let nz: usize = 409;
     let x_max = 195.0_f32;
     let z_min = -405.0_f32;
-    let z_max = 150.0_f32;
+    // The town band keeps its spacing. The crest slope and the fall behind it get their own band.
+    let z_town = 150.0_f32;
+    let z_max = 330.0_f32;
 
     let mut positions = Vec::with_capacity(nx * nz);
     let mut normals = Vec::with_capacity(nx * nz);
@@ -1256,7 +1258,8 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
         let z = match iz {
             0..=63 => z_min + iz as f32 * (-196. - z_min) / 64.,
             64..=184 => -196. + (iz - 64) as f32,
-            _ => -76. + (iz - 184) as f32 * (z_max + 76.) / (nz - 185) as f32,
+            185..=323 => -76. + (iz - 184) as f32 * (z_town + 76.) / 139.,
+            _ => z_town + (iz - 323) as f32 * (z_max - z_town) / (nz - 324) as f32,
         };
         for ix in 0..nx {
             let x = axis(ix, 128, x_max, 76, 1.);
@@ -1288,12 +1291,33 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
 
             let mut col = Vec3::from_array(crate::plaza::meadow(patch, road_d));
 
-            let rock_t =
-                (((y - 34.0) / 38.0).clamp(0.0, 1.0)).max((slope * 2.8 - 0.35).clamp(0.0, 1.0));
-            let rock_dark = Vec3::new(0.19, 0.21, 0.29);
-            let rock_light = Vec3::new(0.30, 0.34, 0.44);
-            let rock_col = rock_dark.lerp(rock_light, patch);
+            // Height turns to rock only in the north. The crest slope stays meadow and forest.
+            let height_rock = ((y - 34.0) / 38.0).clamp(0.0, 1.0) * smoothstep(80., 40., z);
+            // The crag under the Citadel is rock wherever it rises above the valley floor.
+            let crag =
+                (1. - smoothstep(
+                    75.,
+                    135.,
+                    (x - ValleyWorld::CITADEL_X).hypot(z - ValleyWorld::CITADEL_Z),
+                )) * smoothstep(-80., -110., z);
+            let rock_t = height_rock
+                .max((slope * 2.8 - 0.35).clamp(0.0, 1.0))
+                .max(crag * smoothstep(6., 24., y));
+            // Broad violet planes: a low-frequency field stepped into three values,
+            // with only a little of the tile patch left in.
+            let field =
+                quillnblade_core::rng::fbm_2d(x * 0.012, z * 0.012, world.seed ^ 0x7A5E_0C4B, 2);
+            let plane = ((field * 3.0).floor() / 2.0).clamp(0.0, 1.0);
+            let rock_dark = Vec3::new(0.17, 0.15, 0.25);
+            let rock_light = Vec3::new(0.33, 0.30, 0.45);
+            let mut rock_col = rock_dark.lerp(rock_light, plane * 0.8 + patch * 0.2);
+            // The Citadel's crag is far darker than the massif behind it. Its face turns
+            // toward the moon, so only a near-black rock holds its silhouette once lit.
+            rock_col = rock_col.lerp(Vec3::new(0.045, 0.04, 0.075), 0.85 * crag);
             col = col.lerp(rock_col, rock_t);
+            // Ochre breaks up the edges where grass gives way to stone.
+            let edge = (rock_t * (1. - rock_t) * 4.0) * f32::from(patch > 0.55);
+            col = col.lerp(Vec3::new(0.36, 0.26, 0.12), 0.45 * edge);
 
             if y > 105.0 {
                 let frost = ((y - 105.0) / 75.0).clamp(0.0, 0.65) * (0.4 + 0.6 * patch);
@@ -1303,11 +1327,9 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
             // Packed-earth valley road: a worn lighter crown between darker
             // verges that blend into the grass. Oakhaven's painted square
             // (`plaza.rs`) converges on these same colours at its edge.
-            if z < 134.0 {
-                let road_col = crate::plaza::earth_road(road_d, patch);
-                if let Some((road_col, weight)) = road_col {
-                    col = col.lerp(Vec3::from_array(road_col), weight);
-                }
+            let pale = crate::plaza::crest_pale(z);
+            if let Some((road_col, weight)) = crate::plaza::earth_road(road_d, patch, pale) {
+                col = col.lerp(Vec3::from_array(road_col), weight);
             }
 
             let apron = ValleyWorld::citadel_forecourt_distance(x, z);
@@ -1352,4 +1374,9 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
     mesh.insert_indices(Indices::U32(indices));
     mesh
+}
+
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }

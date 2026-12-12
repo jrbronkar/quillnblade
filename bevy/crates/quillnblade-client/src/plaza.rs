@@ -73,23 +73,34 @@ fn linear_to_srgb(c: f32) -> f32 {
 /// the square's edge matches the ground it fades into. `patch` is the seeded
 /// two-unit tile noise and `road_d` the distance to the road.
 pub fn meadow(patch: f32, road_d: f32) -> [f32; 3] {
-    let grass = if patch > 0.52 {
-        [0.15, 0.32, 0.18]
+    // Strokes grouped in olive, mid green and blue-green.
+    let grass = if patch > 0.6 {
+        [0.19, 0.30, 0.12]
+    } else if patch > 0.42 {
+        [0.14, 0.29, 0.16]
     } else {
-        [0.10, 0.21, 0.16]
+        [0.09, 0.22, 0.19]
     };
     let forest_t = ((road_d - 20.0) / 36.0).clamp(0.0, 1.0) * 0.72;
-    mix(grass, [0.13, 0.25, 0.15], forest_t)
+    mix(grass, [0.12, 0.24, 0.16], forest_t)
+}
+
+/// How far the road at `z` has turned to the pale, sandy track of the crest
+/// climb: none by the square, fully pale up the slope, so from the lookout the
+/// road reads as a light line winding down to the roofs.
+pub fn crest_pale(z: f32) -> f32 {
+    smoothstep(ValleyWorld::TOWN_CENTER_Z + 26., ValleyWorld::TOWN_CENTER_Z + 50., z)
 }
 
 /// Linear colour and blend weight of the packed-earth road, or `None` off it.
-/// A lighter worn crown, darker verges, then grass.
-pub fn earth_road(road_d: f32, patch: f32) -> Option<([f32; 3], f32)> {
+/// A lighter worn crown, darker verges, then grass. `pale` (see `crest_pale`)
+/// lifts it toward a sandy track.
+pub fn earth_road(road_d: f32, patch: f32, pale: f32) -> Option<([f32; 3], f32)> {
     if road_d > 5.4 {
         return None;
     }
-    let crown = [0.295, 0.207, 0.129];
-    let verge = [0.178, 0.122, 0.078];
+    let crown = mix([0.295, 0.207, 0.129], [0.56, 0.47, 0.33], pale);
+    let verge = mix([0.178, 0.122, 0.078], [0.25, 0.19, 0.12], pale);
     let mut col = mix(verge, crown, 1. - smoothstep(0.6, 3.2, road_d));
     col = scale(col, 0.95 + 0.1 * patch);
     Some((col, 1. - smoothstep(3.7, 5.3, road_d)))
@@ -160,8 +171,8 @@ struct Painter<'a> {
     vertices: Vec<Vec<Rgb>>,
 }
 
-/// Row spacing of the terrain mesh over the town (see `build_terrain_mesh`).
-const ROW: f32 = (150. + 76.) / (324 - 185) as f32;
+/// Row spacing of the terrain mesh's town band, 139 rows from z = -76 to 150 (see `build_terrain_mesh`).
+const ROW: f32 = (150. + 76.) / 139.;
 fn row_of(z: f32) -> f32 {
     (z + 76.) / ROW
 }
@@ -232,10 +243,8 @@ impl<'a> Painter<'a> {
         let patch = fbm_2d(tile.x * 0.055, tile.y * 0.055, self.seed ^ 0x55AA_1234, 3);
         let road_d = ValleyWorld::road_distance(x, z, self.seed);
         let mut lin = meadow(patch, road_d);
-        if z < 134. {
-            if let Some((road, w)) = earth_road(road_d, patch) {
-                lin = mix(lin, road, w);
-            }
+        if let Some((road, w)) = earth_road(road_d, patch, crest_pale(z)) {
+            lin = mix(lin, road, w);
         }
         lin
     }

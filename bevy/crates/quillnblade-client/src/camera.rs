@@ -393,8 +393,10 @@ pub(crate) fn update_camera_dive_and_atmosphere(
         let blade_fog_col = Vec3::new(0.29, 0.31, 0.43);
         fog.color = Color::srgba(blade_fog_col.x, blade_fog_col.y, blade_fog_col.z, s);
         fog.directional_light_color = Color::srgba(0.68, 0.66, 0.82, 0.35 * s);
-        fog.falloff = FogFalloff::Exponential {
-            density: 0.0035 * s,
+        // Squared falloff keeps the valley and the crag clear, then sinks the massif
+        // behind into lavender, so the planes separate.
+        fog.falloff = FogFalloff::ExponentialSquared {
+            density: 0.00185 * s,
         };
     }
 

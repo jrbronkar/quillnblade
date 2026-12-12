@@ -12,6 +12,9 @@ pub struct Baseline {
     first_update: bool,
     #[cfg(not(target_arch = "wasm32"))]
     timing_only: bool,
+    /// `QNB_BASELINE_ROUTE=valley` visits the valley views instead of the village route.
+    #[cfg(not(target_arch = "wasm32"))]
+    valley: bool,
     #[cfg(not(target_arch = "wasm32"))]
     directory: std::path::PathBuf,
 }
@@ -39,6 +42,8 @@ impl Baseline {
             first_update: true,
             #[cfg(not(target_arch = "wasm32"))]
             timing_only: std::env::var_os("QNB_BASELINE_TIMING_ONLY").is_some(),
+            #[cfg(not(target_arch = "wasm32"))]
+            valley: std::env::var("QNB_BASELINE_ROUTE").is_ok_and(|r| r == "valley"),
             #[cfg(not(target_arch = "wasm32"))]
             directory,
         });
@@ -73,6 +78,11 @@ pub fn run_route(
     #[cfg(not(target_arch = "wasm32"))] mut commands: Commands,
 ) {
     let Some(mut baseline) = baseline else { return };
+    #[cfg(not(target_arch = "wasm32"))]
+    if baseline.valley {
+        valley_views(&mut baseline, &mut rig, &valley.0, &time, &mut commands);
+        return;
+    }
     #[cfg(target_arch = "wasm32")]
     if std::mem::take(&mut baseline.first_update) {
         report_browser_baseline("", true);
@@ -170,6 +180,85 @@ pub fn run_route(
         #[cfg(not(target_arch = "wasm32"))]
         if let Err(error) = std::fs::write(baseline.directory.join("frame-times.txt"), report) {
             error!("Could not write frame times: {error}");
+        }
+    }
+}
+
+/// Fixed valley viewpoints: position `(x, z)`, yaw and pitch.
+#[cfg(not(target_arch = "wasm32"))]
+fn valley_viewpoints(world: &ValleyWorld) -> [(&'static str, Vec2, f32, f32); 5] {
+    let [ex, _, ez] = ValleyWorld::crest_eye(world.seed);
+    [
+        ("crest", Vec2::new(ex, ez), 0., -0.06),
+        (
+            "square",
+            Vec2::new(world.spawn_pos[0], world.spawn_pos[2]),
+            0.,
+            0.09,
+        ),
+        ("gate", Vec2::new(world.town_center[0], 84.), 0., 0.12),
+        ("switchbacks", Vec2::new(0., -80.), 0., 0.32),
+        // From the western hairpin, partway up, back down the valley to the town.
+        // The forecourt itself is the Sentinel's arena.
+        ("hairpin-return", Vec2::new(-56., -132.), 3.378, -0.2),
+    ]
+}
+
+/// Holds each viewpoint for four seconds, shooting Quill, then Blade once the dive settles.
+#[cfg(not(target_arch = "wasm32"))]
+fn valley_views(
+    baseline: &mut Baseline,
+    rig: &mut PlayerRig,
+    world: &ValleyWorld,
+    time: &Time<Real>,
+    commands: &mut Commands,
+) {
+    const HOLD: f32 = 4.;
+    let views = valley_viewpoints(world);
+    let t = time.elapsed_secs() - 4.;
+    let Some(&(label, at, yaw, pitch)) = views.get((t.max(0.) / HOLD) as usize) else {
+        if baseline.next_shot != usize::MAX {
+            baseline.next_shot = usize::MAX;
+            info!("QNB valley views done");
+        } else if t > views.len() as f32 * HOLD + 1. {
+            // Give the last screenshot a second to reach the disk.
+            commands.write_message(AppExit::Success);
+        }
+        return;
+    };
+    let local = t.max(0.) % HOLD;
+    rig.pos = Vec3::new(
+        at.x,
+        ValleyWorld::terrain_height(at.x, at.y, world.seed),
+        at.y,
+    );
+    rig.yaw = yaw;
+    rig.pitch = pitch;
+    rig.dive_t = ((local - 1.6) * 1.8).clamp(0., 1.);
+    rig.target_scope = if rig.dive_t >= 0.5 {
+        Scope::Blade
+    } else {
+        Scope::Quill
+    };
+    rig.is_moving = false;
+    let shot = (t.max(0.) / HOLD) as usize * 2 + usize::from(local >= 3.5);
+    if t >= 0. && (local >= 1.2) && shot >= baseline.next_shot && baseline.next_shot != usize::MAX {
+        baseline.next_shot = shot + 1;
+        let scope = if shot.is_multiple_of(2) {
+            "quill"
+        } else {
+            "blade"
+        };
+        let name = format!("{label}-{scope}");
+        info!(
+            "QNB shot {name}: seed={:#x} position={:?} yaw={yaw:.3} pitch={pitch:.3}",
+            world.seed, rig.pos
+        );
+        if !baseline.timing_only {
+            use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk(baseline.directory.join(format!("{name}.png"))));
         }
     }
 }

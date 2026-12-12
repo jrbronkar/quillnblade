@@ -257,6 +257,23 @@ impl ValleyWorld {
     pub const ROAD_HALF_WIDTH: f32 = 4.5;
     /// Players stop in the forecourt in front of the Citadel gatehouse.
     pub const CITADEL_FORECOURT_Z: f32 = -188.0;
+    /// Hairpin vertices of `ASCENT_PATH`, where the road turns back on itself.
+    const ASCENT_HAIRPINS: [usize; 3] = [1, 2, 3];
+    /// The road south of Oakhaven winds up a wooded slope to a level crest that
+    /// looks back over the roofs to the Citadel. World x, height, z. The slope is
+    /// gentle by the town and steepens toward the top, so from the lookout the
+    /// road stays in view all the way down.
+    pub const CREST_PATH: [[f32; 3]; 6] = [
+        [0., 6.2, 123.],
+        [-16., 9., 148.],
+        [16., 15., 173.],
+        [-14., 23., 200.],
+        [6., 30.5, 224.],
+        [0., 34., 238.],
+    ];
+    pub const CREST_Z: f32 = Self::CREST_PATH[Self::CREST_PATH.len() - 1][2];
+    /// The valley road hands over to the crest road just south of the square.
+    const CREST_JUNCTION_Z: f32 = Self::CREST_PATH[0][2];
 
     /// Smoothly winding valley road centerline `x(z)` from Oakhaven Town (`z = 135`)
     /// north to the foot of the Citadel switchbacks.
@@ -266,8 +283,9 @@ impl ValleyWorld {
         let primary = (z * 0.024 + phase).sin() * 14.0;
         let secondary = (z * 0.061 - 0.8 + phase * 0.5).cos() * 4.5;
         // Straighten cleanly through Oakhaven Town Square (z ~ 82..120) so the town & northern gate
-        // frame the Citadel vista directly ahead.
-        let town_blend = smoothstep(18., 55., (z - Self::TOWN_CENTER_Z).abs());
+        // frame the Citadel vista directly ahead. South of the square the crest road takes over
+        // on the same axis.
+        let town_blend = smoothstep(18., 55., (Self::TOWN_CENTER_Z - z).max(0.));
         // Straighten again into the foot of the ascent, directly below the Citadel.
         let north_blend = ((z - Self::ASCENT_FOOT_Z) / 30.0).clamp(0.0, 1.0);
         // The western lane clears the well and rejoins the gate on axis.
@@ -276,19 +294,29 @@ impl ValleyWorld {
     }
 
     fn valley_road_distance(x: f32, z: f32, seed: u64) -> f32 {
-        if !(Self::ASCENT_FOOT_Z..=140.0).contains(&z) {
+        if !(Self::ASCENT_FOOT_Z..=Self::CREST_JUNCTION_Z + 1.).contains(&z) {
             return 999.0;
         }
         (x - Self::road_center_x(z, seed)).abs()
     }
 
-    /// Project onto each leg. The last 18 units either side of a hairpin
-    /// share a landing so opposite grades never fight over the same ground.
+    /// Distance to the switchbacks and their graded height at `(x, z)`.
     fn ascent(x: f32, z: f32) -> (f32, f32) {
+        Self::follow(&Self::ASCENT_PATH, &Self::ASCENT_HAIRPINS, x, z)
+    }
+
+    /// Distance to the crest road and its graded height at `(x, z)`.
+    fn crest(x: f32, z: f32) -> (f32, f32) {
+        Self::follow(&Self::CREST_PATH, &[], x, z)
+    }
+
+    /// Project onto each leg of a graded road. The last 18 units either side of
+    /// a hairpin share a landing so opposite grades never fight over the same ground.
+    fn follow(path: &[[f32; 3]], hairpins: &[usize], x: f32, z: f32) -> (f32, f32) {
         let mut nearest = f32::INFINITY;
         let mut total = 0.;
         let mut height = 0.;
-        for (i, pair) in Self::ASCENT_PATH.windows(2).enumerate() {
+        for (i, pair) in path.windows(2).enumerate() {
             let [ax, ay, az] = pair[0];
             let [bx, by, bz] = pair[1];
             let (dx, dz) = (bx - ax, bz - az);
@@ -299,8 +327,12 @@ impl ValleyWorld {
             if d > 16. {
                 continue;
             }
-            let start = if (1..=3).contains(&i) { 18. } else { 0. };
-            let end = if i < 3 { len - 18. } else { len };
+            let start = if hairpins.contains(&i) { 18. } else { 0. };
+            let end = if hairpins.contains(&(i + 1)) {
+                len - 18.
+            } else {
+                len
+            };
             let grade = ((t * len - start) / (end - start)).clamp(0., 1.);
             // Inverse quartic influence keeps the centerline on its grade
             // while avoiding a hard seam between parallel terraces.
@@ -313,6 +345,9 @@ impl ValleyWorld {
 
     pub fn road_distance(x: f32, z: f32, seed: u64) -> f32 {
         let valley = Self::valley_road_distance(x, z, seed);
+        if z > Self::CREST_JUNCTION_Z - 16. {
+            return valley.min(Self::crest(x, z).0);
+        }
         if z > Self::ASCENT_FOOT_Z + 16. {
             return valley;
         }
@@ -358,6 +393,14 @@ impl ValleyWorld {
             let (distance, grade) = Self::ascent(x, z);
             wild_y += (grade - wild_y) * (1. - smoothstep(Self::ROAD_HALF_WIDTH, 15., distance));
         }
+        if z > Self::CREST_JUNCTION_Z - 16. {
+            let (distance, grade) = Self::crest(x, z);
+            // The roadbed widens into a lookout at the top of the climb.
+            let [cx, _, cz] = Self::CREST_PATH[Self::CREST_PATH.len() - 1];
+            let lookout = 1. - smoothstep(4., 9., (x - cx).hypot(z - cz));
+            let bed = 1. - smoothstep(Self::ROAD_HALF_WIDTH, 15., distance);
+            wild_y += (grade - wild_y) * bed.max(lookout);
+        }
 
         let town_terrace_y = 6.2;
         town_terrace_y + (wild_y - town_terrace_y) * town_smooth
@@ -376,8 +419,14 @@ impl ValleyWorld {
         let hill_noise = (fbm_2d(x * 0.018, z * 0.018, seed ^ 0xA11C_E001, 4) - 0.45) * 14.0;
         let micro_noise = (fbm_2d(x * 0.075, z * 0.075, seed ^ 0xBEEF_0042, 2) - 0.5) * 1.4;
 
-        // Oakhaven sits on a gentle elevated southern terrace dipping into the valley floor
-        let overlook = ((z - 62.0).max(0.0) / 50.0).clamp(0.0, 1.0).powf(1.3) * 8.5;
+        // Oakhaven sits on a gentle elevated southern terrace dipping into the valley floor.
+        // South of the town a wooded slope climbs to the crest, then falls away behind it.
+        let overlook = ((z - 62.0).max(0.0) / 50.0).clamp(0.0, 1.0).powf(1.3) * 8.5
+            + ((z - Self::CREST_JUNCTION_Z) / (Self::CREST_Z - Self::CREST_JUNCTION_Z))
+                .clamp(0., 1.)
+                .powf(1.35)
+                * 26.0
+            - smoothstep(Self::CREST_Z + 10., Self::CREST_Z + 70., z) * 24.0;
 
         // The Citadel crag rises at the head of the valley straight up to its plateau, then
         // falls away behind into a low pass so the castle stands against open sky.
@@ -409,7 +458,7 @@ impl ValleyWorld {
         let mut rng = SeededRng::new(seed);
         let half_width = 135.0;
         let z_min = Self::CITADEL_FORECOURT_Z;
-        let z_max = 128.0;
+        let z_max = Self::CREST_Z + 6.0;
 
         let town_z = Self::TOWN_CENTER_Z;
         let town_x = Self::TOWN_CENTER_X;
@@ -471,25 +520,31 @@ impl ValleyWorld {
             },
         ];
 
-        // 2. Road ribbon polyline points: the valley road, then the switchbacks to the gate
+        // 2. Road ribbon polyline points: down from the crest, the valley road,
+        // then the switchbacks to the gate
         let mut road_points = Vec::new();
-        let mut z = 132.0;
+        let graded = |road_points: &mut Vec<[f32; 3]>, path: &[[f32; 3]]| {
+            for pair in path.windows(2) {
+                let ([ax, _, az], [bx, _, bz]) = (pair[0], pair[1]);
+                let steps = ((bx - ax).hypot(bz - az) / 3.0).ceil() as usize;
+                for k in 0..steps {
+                    let t = k as f32 / steps as f32;
+                    let (px, pz) = (ax + (bx - ax) * t, az + (bz - az) * t);
+                    road_points.push([px, Self::terrain_height(px, pz, seed), pz]);
+                }
+            }
+        };
+        let mut descent = Self::CREST_PATH;
+        descent.reverse();
+        graded(&mut road_points, &descent);
+        let mut z = Self::CREST_JUNCTION_Z;
         while z > Self::ASCENT_FOOT_Z {
             let rx = Self::road_center_x(z, seed);
             let ry = Self::terrain_height(rx, z, seed);
             road_points.push([rx, ry, z]);
             z -= 1.0;
         }
-        for pair in Self::ASCENT_PATH.windows(2) {
-            let ([ax, _, az], [bx, _, bz]) = (pair[0], pair[1]);
-            let (a, b) = ([ax, az], [bx, bz]);
-            let steps = ((b[0] - a[0]).hypot(b[1] - a[1]) / 3.0).ceil() as usize;
-            for k in 0..steps {
-                let t = k as f32 / steps as f32;
-                let (px, pz) = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
-                road_points.push([px, Self::terrain_height(px, pz, seed), pz]);
-            }
-        }
+        graded(&mut road_points, &Self::ASCENT_PATH);
         let end = Self::ASCENT_PATH[Self::ASCENT_PATH.len() - 1];
         road_points.push(end);
 
@@ -823,6 +878,11 @@ impl ValleyWorld {
             });
         }
 
+        // Clear the lookout's sightline. Removing trees after planting keeps the rest in place.
+        pines.retain(|p| !Self::blocks_crest_view(p.x, p.y + p.height, p.z, seed));
+        // The slope south of town has its own stream so the valley forest above keeps its layout.
+        Self::plant_crest_slope(seed, &cottages, &mut pines);
+
         // 8. Procedural valley boulders & mossy outcrops
         let mut boulders = Vec::with_capacity(90);
         for _ in 0..180 {
@@ -875,6 +935,94 @@ impl ValleyWorld {
             quill_sigils,
             blade_anomalies,
             colliders,
+        }
+    }
+
+    /// Eye height of a traveler standing at the crest lookout.
+    pub fn crest_eye(seed: u64) -> [f32; 3] {
+        let [x, _, z] = Self::CREST_PATH[Self::CREST_PATH.len() - 1];
+        [x, Self::terrain_height(x, z, seed) + 1.7, z]
+    }
+
+    /// Whether a point at `(x, top, z)` would rise into the lookout's view of the
+    /// valley: the cone from the crest toward the town, over the descending slope.
+    pub fn blocks_crest_view(x: f32, top: f32, z: f32, seed: u64) -> bool {
+        let [ex, ey, ez] = Self::crest_eye(seed);
+        let ahead = ez - z;
+        // Oakhaven's own border pines stand beside the square, not in front of it.
+        if ahead < 4. || z < Self::TOWN_CENTER_Z + 25. {
+            return false;
+        }
+        // About 26 degrees either side of due north.
+        if (x - ex).abs() > ahead * 0.49 + 3. {
+            return false;
+        }
+        // The sightline falls toward the square's roofs.
+        let target_y = Self::terrain_height(Self::TOWN_CENTER_X, Self::TOWN_CENTER_Z, seed) + 4.;
+        let t = ahead / (ez - Self::TOWN_CENTER_Z);
+        top > ey + (target_y - ey) * t - 0.5
+    }
+
+    fn plant_crest_slope(seed: u64, cottages: &[CottagePlacement], pines: &mut Vec<PinePlacement>) {
+        let mut rng = SeededRng::new(seed ^ 0xC2E5_7000_0000_0001);
+        let [ex, _, ez] = Self::crest_eye(seed);
+        // Tall dark pines either side of the lookout frame the view.
+        let framing: &[(f32, f32, f32)] = &[
+            (-11.5, -3.0, 15.5),
+            (-15.0, 3.5, 13.0),
+            (-9.0, 7.0, 12.0),
+            (12.0, -2.0, 16.5),
+            (16.5, 4.0, 13.5),
+            (10.0, 8.5, 12.5),
+        ];
+        for &(dx, dz, height) in framing {
+            let (px, pz) = (ex + dx, ez + dz);
+            pines.push(PinePlacement {
+                x: px,
+                y: Self::terrain_height(px, pz, seed),
+                z: pz,
+                height,
+                radius: 2.6,
+                hue_shift: -0.06,
+            });
+        }
+        let mut planted = 0;
+        for _ in 0..900 {
+            if planted >= 190 {
+                break;
+            }
+            let px = rng.range_f32(-120.0, 120.0);
+            let pz = rng.range_f32(Self::TOWN_CENTER_Z + 30.0, Self::CREST_Z + 30.0);
+            let height = rng.range_f32(7.0, 14.0);
+            let radius = rng.range_f32(1.8, 3.0);
+            let hue_shift = rng.range_f32(-0.08, 0.04);
+            let cluster = fbm_2d(px * 0.05, pz * 0.05, seed ^ 0x51DE_0E00, 3);
+            let road = Self::road_distance(px, pz, seed);
+            if road < 8.5 || cluster < if road < 22. { 0.55 } else { 0.36 } {
+                continue;
+            }
+            if (px - ex).hypot(pz - ez) < 9.0 || Self::town_plaza_distance(px, pz, seed) < 30.0 {
+                continue;
+            }
+            if cottages
+                .iter()
+                .any(|c| (px - c.x).hypot(pz - c.z) < 7.5 * c.scale)
+            {
+                continue;
+            }
+            let py = Self::terrain_height(px, pz, seed);
+            if Self::blocks_crest_view(px, py + height, pz, seed) {
+                continue;
+            }
+            pines.push(PinePlacement {
+                x: px,
+                y: py,
+                z: pz,
+                height,
+                radius,
+                hue_shift,
+            });
+            planted += 1;
         }
     }
 
@@ -946,7 +1094,8 @@ mod tests {
 
     #[test]
     fn roadbed_is_level_across_its_width() {
-        for pair in ValleyWorld::ASCENT_PATH.windows(2) {
+        let legs = ValleyWorld::ASCENT_PATH.windows(2);
+        for pair in legs.chain(ValleyWorld::CREST_PATH.windows(2)) {
             let ([ax, _, az], [bx, _, bz]) = (pair[0], pair[1]);
             let (a, b) = ([ax, az], [bx, bz]);
             let len = (b[0] - a[0]).hypot(b[1] - a[1]);
@@ -998,6 +1147,46 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn the_crest_looks_over_the_roofs_to_the_citadel() {
+        for seed in [SEED, 0, 73, 255] {
+            let world = ValleyWorld::generate(seed);
+            let eye = ValleyWorld::crest_eye(seed);
+            assert!(eye[2] <= world.z_max, "the lookout is out of bounds");
+            assert!(
+                eye[1] - world.spawn_pos[1] > 25.,
+                "the crest stands {} above the square",
+                eye[1] - world.spawn_pos[1]
+            );
+            let well = [
+                world.town_center[0],
+                world.spawn_pos[1] + 1.0,
+                world.town_center[1],
+            ];
+            let gate = [
+                ValleyWorld::CITADEL_X,
+                ValleyWorld::CITADEL_PLATEAU_Y + 2.0,
+                ValleyWorld::CITADEL_FORECOURT_Z,
+            ];
+            for target in [well, gate] {
+                for k in 1..400 {
+                    let t = k as f32 / 400.0;
+                    let p: [f32; 3] = std::array::from_fn(|i| eye[i] + (target[i] - eye[i]) * t);
+                    let ground = ValleyWorld::terrain_height(p[0], p[2], seed);
+                    assert!(ground < p[1], "{seed}: terrain at {p:?} hides {target:?}");
+                }
+            }
+            for pine in &world.pines {
+                assert!(
+                    !ValleyWorld::blocks_crest_view(pine.x, pine.y + pine.height, pine.z, seed),
+                    "{seed}: pine at ({}, {}) blocks the lookout",
+                    pine.x,
+                    pine.z
+                );
+            }
+        }
+    }
+
     #[test]
     fn the_approach_is_clear_at_walking_intervals() {
         for seed in [SEED, 0, 73, 255] {

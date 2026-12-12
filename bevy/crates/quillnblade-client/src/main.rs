@@ -5,6 +5,7 @@ mod combat;
 mod dressing;
 mod hearth;
 mod live;
+mod mist;
 mod oakhaven;
 mod pixel_art;
 mod plaza;
@@ -71,6 +72,7 @@ fn main() {
         traveler::TravelerPlugin,
         village::VillagePlugin,
         live::LivePlugin,
+        mist::MistPlugin,
     ))
     .run();
 }

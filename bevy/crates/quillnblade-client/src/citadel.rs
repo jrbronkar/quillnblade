@@ -253,7 +253,9 @@ fn portal(k: &mut Kit, lit: &mut Kit) {
         k.block([0., y, 31.3], [20.5, 0.34, 1.15], EDGE);
     }
     // The same split sun as the cloak clasp, repeated in the gate and clerestory.
-    for (y, z, r) in [(4., 31.67, 1.37), (36., 14.42, 7.2)] {
+    // The clerestory sun sits high on the tall keep, clear of the gatehouse roof
+    // when seen from the forecourt below.
+    for (y, z, r) in [(4., 31.67, 1.37), (46., 14.42, 7.2)] {
         lit.add(
             Cylinder::new(r, 0.22).mesh().resolution(32).build(),
             [0., y, z],
@@ -287,6 +289,14 @@ fn portal(k: &mut Kit, lit: &mut Kit) {
     }
 }
 
+/// The castle is built tall: from the crest lookout, 420 units away, it should
+/// tower over the valley. Towers and the keep take their extra height in their
+/// shafts, so windows, spires, battlements and the rose keep their proportions,
+/// and the gate stays at human scale.
+const TALL: f32 = 1.35;
+/// Spires grow a little less than the shafts below them.
+const NEEDLE: f32 = 1.2;
+
 pub fn spawn(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -300,19 +310,30 @@ pub fn spawn(
     for i in -12..=12 {
         k.block([i as f32 * 2.9, 19., 25.], [1.8, 2.5, 2.], SLATE);
     }
-    k.block([0., 29., 0.], [33., 39., 28.], SLATE);
+    // The keep rises from the base block (top at 18) to the eaves.
+    let eaves = 18. + 31. * TALL;
+    k.block([0., (9.5 + eaves) / 2., 0.], [33., eaves - 9.5, 28.], SLATE);
     for i in 0..13 {
         k.block(
-            [0., 49. + i as f32, 0.],
+            [0., eaves + i as f32, 0.],
             [34. - 2.52 * i as f32, 1.1, 28.],
             ROOF,
         );
     }
     for s in [-1., 1.] {
         // Terraced outer wards flank the chapel, breaking the outline of the crag.
-        k.block([s * 41., 12., -3.], [24., 27., 29.], BASALT);
+        let ward = 25.5 + 7.;
+        k.block(
+            [s * 41., (ward - 1.5) / 2., -3.],
+            [24., ward + 1.5, 29.],
+            BASALT,
+        );
         for i in 0..6 {
-            k.block([s * (33. + 3.8 * i as f32), 26., 10.], [2., 2.5, 3.], SLATE);
+            k.block(
+                [s * (33. + 3.8 * i as f32), ward + 0.5, 10.],
+                [2., 2.5, 3.],
+                SLATE,
+            );
         }
         tower(
             k,
@@ -320,19 +341,19 @@ pub fn spawn(
             52. * s,
             1.,
             8.,
-            if s > 0. { 57. } else { 45. },
-            29.,
+            if s > 0. { 57. } else { 45. } * TALL,
+            29. * NEEDLE,
         );
-        tower(k, &mut lit, 34. * s, 20., 6.5, 39., 20.);
-        tower(k, &mut lit, 12.7 * s, 24., 5.2, 28., 14.);
+        tower(k, &mut lit, 34. * s, 20., 6.5, 39. * TALL, 20. * NEEDLE);
+        tower(k, &mut lit, 12.7 * s, 24., 5.2, 28. * TALL, 14. * NEEDLE);
         tower(
             k,
             &mut lit,
             21. * s,
             6.,
             7.6,
-            if s < 0. { 80. } else { 68. },
-            29.,
+            if s < 0. { 80. } else { 68. } * TALL,
+            29. * NEEDLE,
         );
         tower(
             k,
@@ -340,17 +361,18 @@ pub fn spawn(
             32. * s,
             -16.,
             5.6,
-            if s < 0. { 68. } else { 89. },
-            22.,
+            if s < 0. { 68. } else { 89. } * TALL,
+            22. * NEEDLE,
         );
+        // Tall clerestory lancets either side of the sun window.
         for x in [10., 14.] {
-            k.block([x * s, 34., 14.1], [2.8, 24., 0.6], BASALT);
-            lit.block([x * s, 35., 14.52], [1.1, 14., 0.4], LIGHT);
+            k.block([x * s, 44., 14.1], [2.8, 30., 0.6], BASALT);
+            lit.block([x * s, 45., 14.52], [1.1, 20., 0.4], LIGHT);
         }
         k.block([s * 22., 13., 26.25], [4.2, 12., 0.42], 0x912b43);
         k.block([s * 22., 14., 26.6], [2., 2., 0.39], BRASS);
     }
-    tower(k, &mut lit, -4., -11., 12., 108., 42.);
+    tower(k, &mut lit, -4., -11., 12., 108. * TALL, 42. * NEEDLE);
     portal(k, &mut lit);
     let masonry = materials.add(StandardMaterial {
         fog_enabled: false,
@@ -382,7 +404,8 @@ pub fn spawn(
             Transform::from_translation(pos + Vec3::new(x, 4., 34.)),
         ));
     }
-    // Place a pale disc beyond the far terrain, behind the tallest roof.
+    // Place a pale disc beyond the far terrain, up and to the west of the towers,
+    // so the summit stands clear against the clouds.
     commands.spawn((
         Mesh3d(meshes.add(Sphere::new(109.))),
         MeshMaterial3d(materials.add(StandardMaterial {
@@ -391,7 +414,7 @@ pub fn spawn(
             fog_enabled: false,
             ..default()
         })),
-        Transform::from_translation(pos + Vec3::new(-34., 195., -235.)),
+        Transform::from_translation(pos + Vec3::new(-175., 215., -235.)),
     ));
 }
 

@@ -57,6 +57,7 @@ impl Plugin for WorldRenderPlugin {
                 update_scope_visibility,
                 update_depth_extrude_unfold,
                 animate_anomalies,
+                crate::dressing::sway,
                 crate::hearth::drift.after(crate::camera::update_camera_dive_and_atmosphere),
             ),
         );
@@ -99,6 +100,13 @@ fn spawn_valley_world(
         MeshMaterial3d(art.terrain_tiles.clone()),
         ScopeTagged(ScopeVisibility::Shared),
     ));
+    crate::plaza::spawn(
+        &mut commands,
+        &mut meshes,
+        &mut images,
+        &mut materials,
+        world,
+    );
 
     // 3. Side-profile 16-bit hooded Pixel Hero + grounded oval jump shadow!
     let card = commands
@@ -291,6 +299,7 @@ fn spawn_valley_world(
         TownPropKind::FENCE_HEIGHT,
     ));
 
+    let dressing = crate::dressing::Dressing::new(&mut meshes);
     let lamp = meshes.add(crate::oakhaven::lamplight(false));
     let garden = meshes.add(crate::oakhaven::lamplight(true));
     for prop in &world.town_props {
@@ -315,7 +324,9 @@ fn spawn_valley_world(
                         ));
                         // Pixel-textured stone brick well basin
                         p.spawn((
-                            Mesh3d(meshes.add(Cylinder::new(TownPropKind::WELL_BASIN_RADIUS, 1.25))),
+                            Mesh3d(
+                                meshes.add(Cylinder::new(TownPropKind::WELL_BASIN_RADIUS, 1.25)),
+                            ),
                             MeshMaterial3d(art.stone_masonry.clone()),
                             Transform::from_xyz(0.0, 0.62, 0.0),
                         ));
@@ -483,6 +494,33 @@ fn spawn_valley_world(
                             MeshMaterial3d(art.fence_wood.clone()),
                             Transform::from_xyz(0.0, 0.85, 0.0),
                         ));
+                    });
+            }
+            kind @ (TownPropKind::WellBench
+            | TownPropKind::WoodPile
+            | TownPropKind::HerbStall
+            | TownPropKind::HandCart
+            | TownPropKind::Trough
+            | TownPropKind::NoticeBoard
+            | TownPropKind::CrateStack
+            | TownPropKind::LaundryLine
+            | TownPropKind::BakeOven) => {
+                commands
+                    .spawn((
+                        Transform::from_translation(pos),
+                        Visibility::Visible,
+                        DepthExtrudeMorph {
+                            base_scale: Vec3::ONE,
+                            base_yaw: prop.yaw,
+                            flat_z: 0.45,
+                            quill_tilt_x: 0.0,
+                        },
+                    ))
+                    .with_children(|p| {
+                        dressing.spawn(p, kind, &painted);
+                        if kind == TownPropKind::BakeOven {
+                            hearth.chimney(p, Vec3::new(0.42, 2.0, -0.3));
+                        }
                     });
             }
             TownPropKind::Signpost => {

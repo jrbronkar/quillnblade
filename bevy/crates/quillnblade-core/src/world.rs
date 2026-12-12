@@ -82,6 +82,16 @@ pub enum TownPropKind {
     NorthernGate,
     WoodenFence,
     Signpost,
+    /// Small stories placed where people would use them (art direction V4).
+    WellBench,
+    WoodPile,
+    HerbStall,
+    HandCart,
+    Trough,
+    NoticeBoard,
+    CrateStack,
+    LaundryLine,
+    BakeOven,
 }
 
 impl TownPropKind {
@@ -92,6 +102,27 @@ impl TownPropKind {
     pub const FENCE_HEIGHT: f32 = 1.8;
     pub const FENCE_HALF_DEPTH: f32 = 0.25;
     pub const POST_COLLIDER_RADIUS: f32 = 0.25;
+
+    /// Unrotated XZ half-extents of a dressing prop's solid base, or `None` for
+    /// the original structures, which have bespoke colliders.
+    pub const fn dressing_half_extents(self) -> Option<[f32; 2]> {
+        match self {
+            Self::WellBench => Some([0.95, 0.32]),
+            Self::WoodPile => Some([1.15, 0.45]),
+            Self::HerbStall => Some([1.35, 0.6]),
+            Self::HandCart => Some([1.25, 0.7]),
+            Self::Trough => Some([1.05, 0.38]),
+            Self::NoticeBoard => Some([0.75, 0.16]),
+            Self::CrateStack => Some([0.62, 0.5]),
+            Self::BakeOven => Some([1.0, 0.85]),
+            // Two thin posts carry the line; the cloth between them is passable.
+            Self::LaundryLine => None,
+            _ => None,
+        }
+    }
+
+    /// Half-span of the laundry line between its posts.
+    pub const LAUNDRY_HALF_SPAN: f32 = 2.2;
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -471,12 +502,13 @@ impl ValleyWorld {
             (-11.5, 92.0, 0.08, 1.25, CottageStyle::Tavern, true),
             // Apothecary / Quill-scribe cottage (northeast of square)
             (11.5, 92.5, -0.08, 1.05, CottageStyle::SlateRoof, true),
-            // Western town cottages framing the plaza
-            (-14.5, 102.5, 0.25, 1.0, CottageStyle::ClayRoof, true),
-            (-12.0, 113.0, 0.15, 0.96, CottageStyle::SlateRoof, true),
+            // Western town cottages framing the plaza. Setbacks differ on each side
+            // so the square reads as grown, not mirrored.
+            (-14.6, 101.4, 0.25, 1.0, CottageStyle::ClayRoof, true),
+            (-12.8, 113.8, 0.15, 0.96, CottageStyle::SlateRoof, true),
             // Eastern town cottages framing the plaza
-            (14.5, 102.5, -0.25, 1.02, CottageStyle::ClayRoof, true),
-            (12.0, 113.5, -0.18, 0.95, CottageStyle::ClayRoof, true),
+            (15.3, 103.6, -0.3, 1.04, CottageStyle::ClayRoof, true),
+            (11.6, 112.6, -0.18, 0.92, CottageStyle::ClayRoof, true),
             // Guardhouse cottages flanking the road just north of the gate
             (-12.5, 76.0, 0.22, 0.94, CottageStyle::SlateRoof, true),
             (12.5, 73.0, -0.28, 0.92, CottageStyle::ClayRoof, false),
@@ -546,6 +578,19 @@ impl ValleyWorld {
             (TownPropKind::WoodenFence, 12.0, 85.0, 0.0),
             (TownPropKind::WoodenFence, -10.5, 117.5, 0.0),
             (TownPropKind::WoodenFence, 10.5, 117.5, 0.0),
+            // Dressing grouped where it would be used, clear of the crossing and errands.
+            (TownPropKind::WellBench, 3.6, 106.4, 0.0),
+            // Bram's oven backs onto his cottage; his errand runs between it and the square.
+            (TownPropKind::BakeOven, -10.95, 101.1, 0.0),
+            (TownPropKind::WoodPile, -18.2, 93.8, 0.0),
+            (TownPropKind::CrateStack, -16.7, 96.4, 0.2),
+            (TownPropKind::HerbStall, 7.5, 95.7, -0.12),
+            (TownPropKind::CrateStack, 14.0, 96.0, -0.3),
+            (TownPropKind::HandCart, 16.4, 97.3, -0.42),
+            (TownPropKind::Trough, 6.9, 88.9, 0.0),
+            (TownPropKind::NoticeBoard, -5.9, 89.6, 0.0),
+            (TownPropKind::WoodPile, -8.6, 113.6, 0.0),
+            (TownPropKind::LaundryLine, 16.4, 108.6, 0.0),
         ];
 
         for &(kind, dx, pz, yaw) in prop_specs {
@@ -810,13 +855,8 @@ impl ValleyWorld {
         let spawn_x = Self::road_center_x(spawn_z, seed);
         let spawn_y = Self::terrain_height(spawn_x, spawn_z, seed);
 
-        let colliders = Collider::build_world_colliders(
-            &cottages,
-            &pines,
-            &boulders,
-            &town_props,
-            &landmarks,
-        );
+        let colliders =
+            Collider::build_world_colliders(&cottages, &pines, &boulders, &town_props, &landmarks);
 
         Self {
             seed,
@@ -1001,5 +1041,35 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn dressing_leaves_the_square_walkable() {
+        let world = ValleyWorld::generate(SEED);
+        let well = [world.town_center[0], world.town_center[1] - 1.0];
+        let mut dressed = 0;
+        for prop in &world.town_props {
+            let reach = match (prop.kind.dressing_half_extents(), prop.kind) {
+                (Some([hx, hz]), _) => hx.hypot(hz),
+                (None, TownPropKind::LaundryLine) => TownPropKind::LAUNDRY_HALF_SPAN,
+                _ => continue,
+            };
+            dressed += 1;
+            let at = format!("{:?} at ({}, {})", prop.kind, prop.x, prop.z);
+            // The Quill ring of broken arcs needs a visible margin around it.
+            let ring = (prop.x - well[0]).hypot(prop.z - well[1]) - 5.5;
+            assert!(ring.abs() > reach + 0.4, "{at} crowds the well ring");
+            assert!(
+                ValleyWorld::road_distance(prop.x, prop.z, SEED) > ValleyWorld::ROAD_HALF_WIDTH,
+                "{at} sits on the road"
+            );
+            for c in &world.cottages {
+                let [hx, hz] = c.style.footprint_half_extents();
+                let dx = (prop.x - c.x).abs() - hx * c.scale;
+                let dz = (prop.z - c.z).abs() - hz * c.scale;
+                assert!(dx.max(dz) > 0.1, "{at} is inside a building");
+            }
+        }
+        assert!(dressed >= 8, "the square lost its small stories");
     }
 }

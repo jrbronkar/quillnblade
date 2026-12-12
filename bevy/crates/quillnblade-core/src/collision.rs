@@ -97,12 +97,34 @@ impl Collider {
                         yaw: prop.yaw,
                     });
                 }
+                TownPropKind::LaundryLine => {
+                    let (sin_y, cos_y) = prop.yaw.sin_cos();
+                    for sign in [-1.0_f32, 1.0] {
+                        let dx = sign * TownPropKind::LAUNDRY_HALF_SPAN;
+                        colliders.push(Self::Circle {
+                            x: prop.x + dx * cos_y,
+                            z: prop.z - dx * sin_y,
+                            radius: TownPropKind::POST_COLLIDER_RADIUS,
+                        });
+                    }
+                }
                 TownPropKind::LanternPost | TownPropKind::Signpost => {
                     colliders.push(Self::Circle {
                         x: prop.x,
                         z: prop.z,
                         radius: TownPropKind::POST_COLLIDER_RADIUS,
                     });
+                }
+                kind => {
+                    if let Some([hx, hz]) = kind.dressing_half_extents() {
+                        colliders.push(Self::Box {
+                            x: prop.x,
+                            z: prop.z,
+                            hx,
+                            hz,
+                            yaw: prop.yaw,
+                        });
+                    }
                 }
             }
         }
@@ -362,7 +384,10 @@ mod tests {
         let start = [house.x, house.z + 6.0 * house.scale];
         let target = [house.x + 1.5, house.z];
         let moved = world.move_with_collision(start, target, PLAYER_RADIUS);
-        assert!(moved[0] > start[0] + 0.5, "expected lateral slide along wall");
+        assert!(
+            moved[0] > start[0] + 0.5,
+            "expected lateral slide along wall"
+        );
         assert!(
             moved[1] >= house.z + hz * house.scale,
             "player tunneled past south wall: {moved:?}"

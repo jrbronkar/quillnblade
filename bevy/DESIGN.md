@@ -15,7 +15,7 @@ Use the [creative direction guide](ART_DIRECTION.md) for visual, audio and inter
 | **Movement** | Seamless WASD / mouse movement in both 2D Quill View and 3D Blade View |
 | **Co-op Hook** | **Cross-Scope Co-op** — players share the exact same physical world while independently choosing 2D or 3D view, enabling cross-perspective puzzles, scouting, and combat coordination |
 | **Visual Pipeline** | **Unified Low-Res Painterly Pixel Buffer** (e.g., 480×270) with shared dark-fantasy palette/posterization shader, architected to allow future art-representation blending (pixel 2D → painterly 3D) |
-| **Combat System** | *Intentionally Deferred* — will be designed after feel-testing the world, atmosphere, and 2D↔3D perspective flip |
+| **Combat System** | Real-time cross-scope combat (**Space & Topology in 2D** vs. **Placement & Verticality in 3D**) with D&D-style drawn spell limits, Souls-like 3D dueling, and intentional scope-diving — see [COMBAT_DESIGN.md](COMBAT_DESIGN.md) |
 
 ---
 
@@ -89,6 +89,6 @@ flowchart TD
 - **Milestone 1 — Cross-Scope Co-op & Puzzle Prototype**
   - Add host-authoritative 2–4 player multiplayer sync + one playable cross-scope puzzle requiring 2D Quill View + 3D Blade View cooperation.
 - **Milestone 2 — Combat System Design & Integration**
-  - Revisit combat (deckbuilding / *For The King* Focus rolls / hybrid) once the world feel and cross-scope loop are proven in-engine.
+  - Implement the Valley Mini-Encounter prototype specified in [COMBAT_DESIGN.md](COMBAT_DESIGN.md) (Hollow Sentinel dual-aspect enemy, 3 drawn 2D spells, 3D blade/parry/torch basics, and intentional `Tab` swap cooldown).
 - **Milestone 3 — Full Roguelike Run Loop**
   - Multi-region procedural generation between anchor landmarks, escalating darkness toward the Citadel, and meta-progression.

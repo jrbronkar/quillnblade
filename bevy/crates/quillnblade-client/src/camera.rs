@@ -2,8 +2,9 @@ use bevy::input::mouse::MouseMotion;
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
-use quillnblade_core::{PLAYER_RADIUS, Scope, ValleyWorld};
+use quillnblade_core::{COMBAT_SWAP_COOLDOWN_SECS, PLAYER_RADIUS, Scope, ValleyWorld};
 
+use crate::combat::state::CombatState;
 use crate::traveler::Traveler;
 
 /// Marker component for the main 3D/2D unified world camera (renders into the low-res buffer).
@@ -146,15 +147,24 @@ fn handle_scope_toggle_and_cursor(
     keys: Res<ButtonInput<KeyCode>>,
     mouse_buttons: Res<ButtonInput<MouseButton>>,
     mut rig: ResMut<PlayerRig>,
+    mut combat: ResMut<CombatState>,
     mut cursor_q: Query<&mut CursorOptions, With<PrimaryWindow>>,
 ) {
     if keys.just_pressed(KeyCode::Tab) {
-        rig.target_scope = rig.target_scope.toggled();
-        if rig.target_scope == Scope::Quill {
-            rig.mouse_captured = false;
-            if let Ok(mut cursor) = cursor_q.single_mut() {
-                cursor.grab_mode = CursorGrabMode::None;
-                cursor.visible = true;
+        if combat.is_combat_active() && combat.resources.swap_cooldown > 0.0 {
+            let remaining = combat.resources.swap_cooldown;
+            combat.set_banner(format!("SCOPE SWAP READY IN {remaining:.1}s"), 0.8);
+        } else {
+            rig.target_scope = rig.target_scope.toggled();
+            if combat.is_combat_active() {
+                combat.resources.swap_cooldown = COMBAT_SWAP_COOLDOWN_SECS;
+            }
+            if rig.target_scope == Scope::Quill {
+                rig.mouse_captured = false;
+                if let Ok(mut cursor) = cursor_q.single_mut() {
+                    cursor.grab_mode = CursorGrabMode::None;
+                    cursor.visible = true;
+                }
             }
         }
     }
@@ -184,6 +194,7 @@ fn update_player_movement(
     mouse_buttons: Res<ButtonInput<MouseButton>>,
     mut mouse_motion: MessageReader<MouseMotion>,
     world_res: Res<ValleyWorldRes>,
+    combat: Res<CombatState>,
     mut rig: ResMut<PlayerRig>,
     mut avatar_q: Query<&mut Traveler, With<PlayerAvatar>>,
 ) {
@@ -278,13 +289,14 @@ fn update_player_movement(
             rig.yaw = lerp_angle(rig.yaw, (-mv.x).atan2(-mv.z), (8. * dt).min(1.));
         }
         let move_world = rig.heading() * mv;
-        let next = world.move_with_collision(
+        let next = world.move_with_collision_with_extra(
             [rig.pos.x, rig.pos.z],
             [
                 rig.pos.x + move_world.x * speed * dt,
                 rig.pos.z + move_world.z * speed * dt,
             ],
             PLAYER_RADIUS,
+            &combat.dynamic_colliders,
         );
         rig.pos.x = next[0];
         rig.pos.z = next[1];
@@ -296,10 +308,11 @@ fn update_player_movement(
 
     rig.pos.y = ValleyWorld::terrain_height(rig.pos.x, rig.pos.z, world.seed);
 
-    // 5. Evaluate reactive creeping corner ink-darkness
+    // 5. Evaluate reactive creeping corner ink-darkness (anomalies + Sentinel windup dread)
     let reading = world.darkness_pressure_at(rig.pos.x, rig.pos.z);
+    let target_darkness = reading.intensity.max(combat.combat_dread);
     let response = (4.5 * dt).min(1.0);
-    rig.smoothed_darkness += (reading.intensity - rig.smoothed_darkness) * response;
+    rig.smoothed_darkness += (target_darkness - rig.smoothed_darkness) * response;
     rig.nearest_anomaly = reading.nearest_anomaly_name;
     rig.nearest_anomaly_dist = reading.nearest_anomaly_dist;
 

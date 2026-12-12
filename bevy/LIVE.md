@@ -17,6 +17,10 @@ The live release switches the browser entry point to the new build, and a page r
 
 ## Test the web client locally
 
+From `bevy/`, run `nix develop --command cargo run --locked` to build the Wasm client, start the local relay, and open the browser. `nix develop` provides the `wasm32-unknown-unknown` target and matching `wasm-bindgen` CLI automatically (and the launcher also checks `target/wasm-cli/` or `PATH`). Press Ctrl+C to stop the relay.
+
+To run the build and relay separately, follow the steps below.
+
 Install the pinned Rust toolchain's `wasm32-unknown-unknown` target and the `wasm-bindgen-cli` version listed in Cargo.lock. Build the page and start the relay from `bevy/`:
 
 ```sh

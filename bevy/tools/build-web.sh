@@ -10,7 +10,7 @@ if [ "$("$bindgen" --version)" != "wasm-bindgen $version" ]; then
     exit 1
 fi
 export CARGO_PROFILE_DEV_DEBUG=0
-cargo build --locked -p quillnblade-client --target wasm32-unknown-unknown
+"${CARGO:-cargo}" build --locked -p quillnblade-client --target wasm32-unknown-unknown --target-dir "$target_dir"
 mkdir -p "$out"
 "$bindgen" --target web --no-typescript --out-name quillnblade --out-dir "$out" \
     "$target_dir/wasm32-unknown-unknown/debug/quillnblade-client.wasm"

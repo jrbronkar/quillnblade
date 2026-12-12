@@ -137,8 +137,8 @@ pub fn handle_quill_drawing_input(
         }
     }
 
-    // F or Middle-Click: 2D Radial Torch Flare (ignites nearby Cinder Sigils & sears enemies!)
-    if (keys.just_pressed(KeyCode::KeyF) || mouse.just_pressed(MouseButton::Middle))
+    // 1 or Middle-Click: 2D Radial Torch Flare (ignites nearby Cinder Sigils & sears enemies!)
+    if (keys.just_pressed(KeyCode::Digit1) || mouse.just_pressed(MouseButton::Middle))
         && combat.torch_cooldown <= 0.0
         && combat.resources.spend_stamina(14.0)
     {
@@ -318,7 +318,7 @@ pub fn handle_quill_drawing_input(
                     center,
                     radius,
                 );
-                combat.set_banner("CINDER SIGIL INSCRIBED — IGNITE WITH [F] TORCH!", 2.2);
+                combat.set_banner("CINDER SIGIL INSCRIBED — IGNITE WITH [1] TORCH!", 2.2);
             }
         }
     }

@@ -109,8 +109,8 @@ pub fn handle_blade_combat_input(
         }
     }
 
-    // 3. F or Middle-Click: Off-Hand Torch Thrust (ignites Cinder Sigils + burns darkness!)
-    if (keys.just_pressed(KeyCode::KeyF) || mouse.just_pressed(MouseButton::Middle))
+    // 3. 1 or Middle-Click: Off-Hand Torch Thrust (ignites Cinder Sigils + burns darkness!)
+    if (keys.just_pressed(KeyCode::Digit1) || mouse.just_pressed(MouseButton::Middle))
         && combat.torch_cooldown <= 0.0
         && combat.resources.spend_stamina(14.0)
     {

@@ -11,6 +11,23 @@ pub struct FirstPersonViewmodel;
 #[derive(Component)]
 pub struct TorchLight;
 
+/// The first-person rig is hidden in Quill. Keep its light in world space there.
+#[derive(Component)]
+struct QuillTorch;
+
+fn spawn_quill_torch(mut commands: Commands) {
+    commands.spawn((
+        QuillTorch,
+        PointLight {
+            color: Color::srgb(1., 0.68, 0.32),
+            intensity: 0.,
+            range: 8.,
+            shadows_enabled: false,
+            ..default()
+        },
+    ));
+}
+
 /// Animated outer & inner flame meshes on the player's off-hand torch.
 #[derive(Component)]
 pub struct TorchFlameMesh {
@@ -25,12 +42,22 @@ pub struct BladeHoldPivot;
 #[derive(Component)]
 pub struct TorchHoldPivot;
 
+fn position_quill_torch(rig: Res<PlayerRig>, mut torch: Single<&mut Transform, With<QuillTorch>>) {
+    torch.translation = rig.pos
+        + Vec3::Y * (2.7 + rig.jump_offset)
+        + Quat::from_rotation_y(rig.yaw) * Vec3::new(-0.55, 0., -0.85);
+}
+
 pub struct ViewmodelPlugin;
 
 impl Plugin for ViewmodelPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PostStartup, attach_viewmodel_to_camera)
-            .add_systems(Update, animate_viewmodel_and_torch);
+        app.add_systems(PostStartup, (attach_viewmodel_to_camera, spawn_quill_torch))
+            .add_systems(
+                PostUpdate,
+                (animate_viewmodel_and_torch, position_quill_torch)
+                    .before(TransformSystems::Propagate),
+            );
     }
 }
 
@@ -237,7 +264,7 @@ fn animate_viewmodel_and_torch(
     rig: Res<PlayerRig>,
     combat: Res<CombatState>,
     mut root_q: Query<(&mut Transform, &mut Visibility), With<FirstPersonViewmodel>>,
-    mut torch_light_q: Query<&mut PointLight, With<TorchLight>>,
+    mut lights: Query<(&mut PointLight, Has<QuillTorch>), Or<(With<TorchLight>, With<QuillTorch>)>>,
     mut flame_q: Query<
         (&TorchFlameMesh, &mut Transform),
         (
@@ -302,8 +329,13 @@ fn animate_viewmodel_and_torch(
         0.0
     };
 
-    if let Ok(mut light) = torch_light_q.single_mut() {
-        light.intensity = 95_000.0 * raise_smooth * flicker * (1.0 + torch_thrust * 1.4);
+    for (mut light, quill) in &mut lights {
+        if quill {
+            light.intensity = 520_000. * (1. - rig.handoff()) * flicker * (1. + 1.6 * torch_thrust);
+            light.range = 8. + 3. * torch_thrust;
+        } else {
+            light.intensity = 95_000.0 * raise_smooth * flicker * (1.0 + torch_thrust * 1.4);
+        }
     }
 
     for (flame, mut tf) in &mut flame_q {
@@ -319,27 +351,23 @@ fn animate_viewmodel_and_torch(
 
     if let Ok(mut blade_tf) = blade_q.single_mut() {
         let breathe = (t * 1.65).sin() * 0.018;
-        let swing_t = if combat.blade_swing_timer > 0.0 {
-            let p = 1.0 - (combat.blade_swing_timer / combat.blade_swing_duration).clamp(0.0, 1.0);
-            (p * std::f32::consts::PI).sin()
-        } else {
-            0.0
-        };
+        let (swing_t, heavy) = combat.motion.swing();
+        let tuck = combat.motion.tuck();
         let parry_t = if combat.parry_anim_timer > 0.0 {
             (combat.parry_anim_timer / 0.42).clamp(0.0, 1.0)
         } else {
             0.0
         };
         blade_tf.translation = Vec3::new(
-            0.61 - swing_t * 0.34 - parry_t * 0.36,
-            -0.28 - swing_t * 0.10 + parry_t * 0.16,
+            0.61 - swing_t * if swing_t < 0. { 0.16 } else { 0.62 } - parry_t * 0.36,
+            -0.28 - tuck * 0.42 - swing_t * if heavy { 0.32 } else { 0.10 } + parry_t * 0.16,
             -0.76 - swing_t * 0.22 - parry_t * 0.08,
         );
         blade_tf.rotation = Quat::from_euler(
             EulerRot::YXZ,
             -0.14 + swing_t * 0.95 + parry_t * 0.35,
-            0.04 + breathe - swing_t * 0.85 + parry_t * 0.25,
-            0.09 + swing_t * 0.55 + parry_t * 1.15,
+            0.04 + breathe - swing_t * if heavy { 1.52 } else { 0.85 } + parry_t * 0.25,
+            0.09 + tuck * 0.8 + swing_t * if heavy { 0.18 } else { 0.92 } + parry_t * 1.15,
         );
     }
 
@@ -347,7 +375,7 @@ fn animate_viewmodel_and_torch(
         let sway = (t * 2.1).cos() * 0.016;
         torch_tf.translation = Vec3::new(
             -0.705 + torch_thrust * 0.26,
-            -0.29 + torch_thrust * 0.12,
+            -0.29 - combat.motion.tuck() * 0.32 + torch_thrust * 0.12,
             -0.78 - torch_thrust * 0.36,
         );
         torch_tf.rotation = Quat::from_euler(

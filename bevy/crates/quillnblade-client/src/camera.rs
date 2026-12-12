@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use quillnblade_core::{COMBAT_SWAP_COOLDOWN_SECS, PLAYER_RADIUS, Scope, ValleyWorld};
 
-use crate::combat::state::CombatState;
+use crate::combat::state::{CombatState, Motion};
 use crate::traveler::Traveler;
 
 /// Marker component for the main 3D/2D unified world camera (renders into the low-res buffer).
@@ -150,7 +150,7 @@ fn handle_scope_toggle_and_cursor(
     mut combat: ResMut<CombatState>,
     mut cursor_q: Query<&mut CursorOptions, With<PrimaryWindow>>,
 ) {
-    if keys.just_pressed(KeyCode::Tab) {
+    if keys.just_pressed(KeyCode::Tab) && !combat.motion.busy() {
         if combat.is_combat_active() && combat.resources.swap_cooldown > 0.0 {
             let remaining = combat.resources.swap_cooldown;
             combat.set_banner(format!("SCOPE SWAP READY IN {remaining:.1}s"), 0.8);
@@ -188,13 +188,13 @@ fn handle_scope_toggle_and_cursor(
 
 /// Seamless WASD movement + Space Jump in both 2D Pixel Town View and 3D Blade View.
 #[allow(clippy::too_many_arguments)]
-fn update_player_movement(
+pub(crate) fn update_player_movement(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     mouse_buttons: Res<ButtonInput<MouseButton>>,
     mut mouse_motion: MessageReader<MouseMotion>,
     world_res: Res<ValleyWorldRes>,
-    combat: Res<CombatState>,
+    mut combat: ResMut<CombatState>,
     mut rig: ResMut<PlayerRig>,
     mut avatar_q: Query<&mut Traveler, With<PlayerAvatar>>,
 ) {
@@ -217,7 +217,7 @@ fn update_player_movement(
         rig.yaw = rig.yaw.sin().atan2(rig.yaw.cos());
     }
     // 2. Jump physics (Space bar!) — works identically in 2D Quill View & 3D Blade View
-    if keys.just_pressed(KeyCode::Space) && rig.jump_offset <= 0.001 {
+    if !combat.motion.busy() && keys.just_pressed(KeyCode::Space) && rig.jump_offset <= 0.001 {
         rig.jump_vel = 11.2;
     }
     if rig.jump_offset > 0.0 || rig.jump_vel > 0.0 {
@@ -281,7 +281,44 @@ fn update_player_movement(
     };
 
     let mut horiz_input = 0.0_f32;
-    if input_dir.length_squared() > 0.001 {
+    if keys.just_pressed(KeyCode::KeyC)
+        && rig.jump_offset <= 0.
+        && combat.can_start_action()
+        && combat.resources.spend_stamina(24.)
+    {
+        let direction = if input_dir == Vec2::ZERO {
+            Quat::from_rotation_y(rig.yaw) * Vec3::NEG_Z
+        } else {
+            rig.heading() * Vec3::new(input_dir.x, 0., -input_dir.y).normalize()
+        };
+        combat.motion = Motion::Roll {
+            direction,
+            elapsed: 0.,
+        };
+    }
+    if let Motion::Roll { direction, elapsed } = combat.motion {
+        let distance = |t: f32| 6.4 * smooth(t / 0.46);
+        let travel = distance(elapsed + dt) - distance(elapsed);
+        let steps = (travel / 0.25).ceil() as usize;
+        for _ in 0..steps {
+            let end = rig.pos + direction * (travel / steps as f32);
+            let next = world.move_with_collision_with_extra(
+                [rig.pos.x, rig.pos.z],
+                [end.x, end.z],
+                PLAYER_RADIUS,
+                &combat.dynamic_colliders,
+            );
+            rig.pos.x = next[0];
+            rig.pos.z = next[1];
+        }
+        rig.is_moving = false;
+        horiz_input = direction.x;
+    } else if input_dir.length_squared() > 0.001 {
+        let speed = if combat.motion.busy() {
+            base_speed * 0.32
+        } else {
+            speed
+        };
         let dir = input_dir.normalize();
         horiz_input = dir.x;
         let mv = Vec3::new(dir.x, 0., -dir.y);
@@ -355,6 +392,7 @@ fn update_local_traveler(
 /// zero cast shadows, clean rich pixel colors) and dark massive-scale first-person 3D (`t = 1.0`).
 pub(crate) fn update_camera_dive_and_atmosphere(
     rig: Res<PlayerRig>,
+    combat: Res<CombatState>,
     mut ambient: ResMut<AmbientLight>,
     mut cam_q: Query<
         (
@@ -375,6 +413,13 @@ pub(crate) fn update_camera_dive_and_atmosphere(
     let (view, fov) = rig.view();
     if let Ok((mut tf, mut proj, mut camera, mut fog)) = cam_q.single_mut() {
         *tf = view;
+        if let Motion::Roll { direction, .. } = combat.motion {
+            let tuck = combat.motion.tuck() * s;
+            let side = direction.dot(Quat::from_rotation_y(rig.yaw) * Vec3::X);
+            tf.translation.y -= 0.68 * tuck;
+            tf.rotate_local_x(-0.26 * tuck);
+            tf.rotate_local_z(-(0.13 + 0.30 * side) * tuck);
+        }
         if let Projection::Perspective(persp) = proj.as_mut() {
             persp.fov = fov;
             persp.near = 0.08;
@@ -400,13 +445,13 @@ pub(crate) fn update_camera_dive_and_atmosphere(
         };
     }
 
-    // Pure flat directionless 2D lighting in Quill View (ZERO 3D polygon normal gradients!)
+    // Cool fill leaves room for warm lanterns and the player torch in Quill.
     // Smoothly shifts to brooding moonlight + directional 3D shading + cast shadows in Blade View!
-    let quill_ambient = Vec3::new(1.0, 0.99, 0.96);
+    let quill_ambient = Vec3::new(0.86, 0.89, 1.0);
     let blade_ambient = Vec3::new(0.68, 0.71, 0.86);
     let amb = quill_ambient.lerp(blade_ambient, s);
     ambient.color = Color::srgb(amb.x, amb.y, amb.z);
-    ambient.brightness = 1_150.0 - 570.0 * s;
+    ambient.brightness = 920.0 - 340.0 * s;
 
     if let Ok((mut sun, mut sun_tf)) = key_light_q.single_mut() {
         // ZERO directional shading & ZERO cast shadows in 2D Quill View — pure flat 2D Stardew/Pokemon look!

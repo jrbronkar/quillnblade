@@ -2,7 +2,7 @@ use bevy::input::mouse::MouseMotion;
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
-use quillnblade_core::{COMBAT_SWAP_COOLDOWN_SECS, PLAYER_RADIUS, Scope, ValleyWorld};
+use quillnblade_core::{COMBAT_SWAP_COOLDOWN_SECS, Scope, ValleyWorld};
 
 use crate::combat::state::CombatState;
 use crate::traveler::Traveler;
@@ -126,6 +126,7 @@ impl Plugin for CameraRigPlugin {
                 handle_scope_toggle_and_cursor.run_if(gameplay_input),
                 update_player_movement.run_if(gameplay_input),
                 crate::baseline::run_route,
+                crate::interiors::cutaway,
                 update_local_traveler,
                 update_camera_dive_and_atmosphere,
                 update_window_title_hud,
@@ -229,6 +230,13 @@ fn update_player_movement(
         }
     }
 
+    // Keep the first-person camera beneath the low ceiling.
+    if let Some(limit) = crate::interiors::headroom(world, rig.pos) {
+        if rig.jump_offset > limit {
+            rig.jump_offset = limit;
+            rig.jump_vel = rig.jump_vel.min(0.);
+        }
+    }
     // 3. Look rotation in Blade View (mouse or Arrow keys / Q / E)
     let mut mouse_delta = Vec2::ZERO;
     for ev in mouse_motion.read() {
@@ -289,13 +297,10 @@ fn update_player_movement(
             rig.yaw = lerp_angle(rig.yaw, (-mv.x).atan2(-mv.z), (8. * dt).min(1.));
         }
         let move_world = rig.heading() * mv;
-        let next = world.move_with_collision_with_extra(
-            [rig.pos.x, rig.pos.z],
-            [
-                rig.pos.x + move_world.x * speed * dt,
-                rig.pos.z + move_world.z * speed * dt,
-            ],
-            PLAYER_RADIUS,
+        let next = crate::interiors::walk(
+            world,
+            rig.pos,
+            move_world * speed * dt,
             &combat.dynamic_colliders,
         );
         rig.pos.x = next[0];
@@ -309,7 +314,7 @@ fn update_player_movement(
     rig.pos.y = if rig.pos.z < ValleyWorld::CITADEL_FORECOURT_Z {
         ValleyWorld::CITADEL_PLATEAU_Y + crate::citadel::elevation(rig.pos.x, rig.pos.z)
     } else {
-        ValleyWorld::terrain_height(rig.pos.x, rig.pos.z, world.seed)
+        crate::interiors::ground(world, rig.pos)
     };
 
     // 5. Evaluate reactive creeping corner ink-darkness (anomalies + Sentinel windup dread)

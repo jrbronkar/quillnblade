@@ -60,6 +60,35 @@ fn in_playable_area(x: f32, z: f32) -> bool {
         && !(x > 8.35 && x < 10.95 && (z.abs() - 12.).abs() < 2.1)
 }
 
+impl CottagePlacement {
+    pub fn is_public(&self) -> bool {
+        matches!(
+            self.style,
+            crate::CottageStyle::Inn | crate::CottageStyle::Church
+        )
+    }
+
+    pub fn local_xz(&self, x: f32, z: f32) -> [f32; 2] {
+        let (s, c) = self.yaw.sin_cos();
+        let (dx, dz) = (x - self.x, z - self.z);
+        [
+            (dx * c - dz * s) / self.scale,
+            (dx * s + dz * c) / self.scale,
+        ]
+    }
+
+    pub fn solid(&self, x: f32, z: f32, hx: f32, hz: f32) -> Collider {
+        let (s, c) = self.yaw.sin_cos();
+        Collider::Box {
+            x: self.x + (x * c + z * s) * self.scale,
+            z: self.z + (z * c - x * s) * self.scale,
+            hx: hx * self.scale,
+            hz: hz * self.scale,
+            yaw: self.yaw,
+        }
+    }
+}
+
 /// Horizontal collision radius of the player in world units.
 pub const PLAYER_RADIUS: f32 = 0.45;
 
@@ -94,6 +123,26 @@ impl Collider {
         );
 
         for c in cottages {
+            if c.is_public() {
+                let [w, d] = c.style.footprint_half_extents();
+                let half = (w - 1.16) * 0.5;
+                colliders.push(c.solid(0., -d, w, 0.13));
+                for s in [-1., 1.] {
+                    colliders.push(c.solid(w * s, 0., 0.13, d));
+                    colliders.push(c.solid((w - half) * s, d, half, 0.13));
+                }
+                if c.style == crate::CottageStyle::Inn {
+                    colliders.push(c.solid(-2.55, 0., 0.08, 2.1));
+                } else {
+                    for side in [-1., 1.] {
+                        for z in [-1.45, 0.55, 2.55] {
+                            colliders.push(c.solid(side * 2.14, z, 1.0, 0.36));
+                        }
+                    }
+                    colliders.push(c.solid(0., -3.72, 1.36, 0.49));
+                }
+                continue;
+            }
             let [hx, hz] = c.style.footprint_half_extents();
             colliders.push(Self::Box {
                 x: c.x,
@@ -452,7 +501,7 @@ mod tests {
     #[test]
     fn houses_block_and_slide_player() {
         let world = ValleyWorld::generate(ValleyWorld::DEFAULT_SEED);
-        let house = &world.cottages[0];
+        let house = world.cottages.iter().find(|c| !c.is_public()).unwrap();
         let [_, hz] = house.style.footprint_half_extents();
 
         // Pushing into the center of a house must eject the player outside its wall.
@@ -464,15 +513,19 @@ mod tests {
         );
 
         // Moving diagonally into a house wall should slide along the wall instead of tunneling.
-        let start = [house.x, house.z + 6.0 * house.scale];
-        let target = [house.x + 1.5, house.z];
+        let (s, c) = house.yaw.sin_cos();
+        let start = [
+            house.x + s * (hz * house.scale + 1.),
+            house.z + c * (hz * house.scale + 1.),
+        ];
+        let target = [house.x + c * 1.5, house.z - s * 1.5];
         let moved = world.move_with_collision(start, target, PLAYER_RADIUS);
         assert!(
-            moved[0] > start[0] + 0.5,
+            house.local_xz(moved[0], moved[1])[0] > 0.5,
             "expected lateral slide along wall"
         );
         assert!(
-            moved[1] >= house.z + hz * house.scale,
+            house.local_xz(moved[0], moved[1])[1] >= hz,
             "player tunneled past south wall: {moved:?}"
         );
     }

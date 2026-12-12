@@ -1,6 +1,7 @@
 mod baseline;
 mod camera;
 mod citadel;
+mod combat;
 mod hearth;
 mod live;
 mod oakhaven;
@@ -64,6 +65,7 @@ fn main() {
         CameraRigPlugin,
         WorldRenderPlugin,
         ViewmodelPlugin,
+        combat::CombatPlugin,
         traveler::TravelerPlugin,
         village::VillagePlugin,
         live::LivePlugin,

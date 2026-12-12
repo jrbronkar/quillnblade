@@ -250,14 +250,23 @@ impl ValleyWorld {
         ]
     }
 
-    /// Resolves horizontal `(x, z)` collisions against all world `colliders`,
+    /// Resolves horizontal `(x, z)` collisions against all static world `colliders`
+    /// plus any dynamic `extra` colliders (such as player-drawn Ink Ramparts),
     /// then clamps to playable valley bounds.
-    pub fn resolve_collision(&self, pos: [f32; 2], radius: f32) -> [f32; 2] {
+    pub fn resolve_collision_with_extra(
+        &self,
+        pos: [f32; 2],
+        radius: f32,
+        extra: &[Collider],
+    ) -> [f32; 2] {
         let [mut px, mut pz] = self.clamp_to_bounds(pos[0], pos[1]);
 
         // Run a few relaxation passes so corners between adjacent obstacles resolve cleanly.
         for _ in 0..3 {
             for collider in &self.colliders {
+                (px, pz) = collider.resolve(px, pz, radius);
+            }
+            for collider in extra {
                 (px, pz) = collider.resolve(px, pz, radius);
             }
             [px, pz] = self.clamp_to_bounds(px, pz);
@@ -266,9 +275,21 @@ impl ValleyWorld {
         [px, pz]
     }
 
-    /// Moves horizontally from `from` toward `to` with sub-stepping to prevent tunneling
-    /// through thin props or corners, returning the final collision-resolved `(x, z)`.
-    pub fn move_with_collision(&self, from: [f32; 2], to: [f32; 2], radius: f32) -> [f32; 2] {
+    /// Resolves horizontal `(x, z)` collisions against all world `colliders`,
+    /// then clamps to playable valley bounds.
+    pub fn resolve_collision(&self, pos: [f32; 2], radius: f32) -> [f32; 2] {
+        self.resolve_collision_with_extra(pos, radius, &[])
+    }
+
+    /// Moves horizontally from `from` toward `to` with sub-stepping against static and
+    /// dynamic `extra` colliders, returning the final collision-resolved `(x, z)`.
+    pub fn move_with_collision_with_extra(
+        &self,
+        from: [f32; 2],
+        to: [f32; 2],
+        radius: f32,
+        extra: &[Collider],
+    ) -> [f32; 2] {
         let dx = to[0] - from[0];
         let dz = to[1] - from[1];
         let dist = dx.hypot(dz);
@@ -279,9 +300,19 @@ impl ValleyWorld {
         let step_dx = dx / steps as f32;
         let step_dz = dz / steps as f32;
         for _ in 0..steps {
-            cur = self.resolve_collision([cur[0] + step_dx, cur[1] + step_dz], radius);
+            cur = self.resolve_collision_with_extra(
+                [cur[0] + step_dx, cur[1] + step_dz],
+                radius,
+                extra,
+            );
         }
         cur
+    }
+
+    /// Moves horizontally from `from` toward `to` with sub-stepping to prevent tunneling
+    /// through thin props or corners, returning the final collision-resolved `(x, z)`.
+    pub fn move_with_collision(&self, from: [f32; 2], to: [f32; 2], radius: f32) -> [f32; 2] {
+        self.move_with_collision_with_extra(from, to, radius, &[])
     }
 }
 
@@ -356,6 +387,28 @@ mod tests {
         assert!(
             rock_dist >= boulder.collider_radius() + PLAYER_RADIUS - 1e-3,
             "player penetrated boulder (dist={rock_dist})"
+        );
+    }
+
+    #[test]
+    fn extra_colliders_block_movement() {
+        let world = ValleyWorld::generate(ValleyWorld::DEFAULT_SEED);
+        let wall = Collider::Box {
+            x: 0.0,
+            z: -180.0,
+            hx: 3.0,
+            hz: 0.35,
+            yaw: 0.0,
+        };
+        let moved = world.move_with_collision_with_extra(
+            [0.0, -178.0],
+            [0.0, -183.0],
+            PLAYER_RADIUS,
+            &[wall],
+        );
+        assert!(
+            moved[1] >= -180.0 + 0.35 + PLAYER_RADIUS - 0.02,
+            "player tunneled through dynamic ink wall: {moved:?}"
         );
     }
 }

@@ -234,6 +234,44 @@ class LiveTest(unittest.TestCase):
                     worker.join()
                 instance.stop()
 
+    def test_walls_sigils_and_fire_bursts_sync_between_peers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = root / "config.json"
+            config.write_text('{"feedback_cooldown_seconds": 1}')
+            relay = Relay(("127.0.0.1", 0), root / "players.json", config, "local")
+            port = relay.server_address[1]
+            thread = threading.Thread(target=relay.serve_forever, daemon=True)
+            thread.start()
+            try:
+                wall = {
+                    "id": 101,
+                    "start": [0.0, -180.0],
+                    "end": [4.0, -180.0],
+                    "center": [2.0, -180.0],
+                    "length": 4.0,
+                    "yaw": 0.0,
+                }
+                sigil = {"id": 102, "center": [1.0, -182.0], "radius": 2.4}
+                burst = {"id": 103, "pos": [1.0, -182.0], "radius": 2.4, "detonation": True}
+
+                request(port, "update", 1, position=[0, 72, -175], yaw=0.0, active_scope="Quill",
+                        walls=[wall], sigils=[sigil], bursts=[burst])
+                # Peer 2 omits optional combat fields (verifies mixed-client v1 compatibility)
+                reply = update(port, 2)
+                self.assertEqual(reply["walls"], [wall])
+                self.assertEqual(reply["sigils"], [sigil])
+                self.assertEqual(reply["bursts"], [burst])
+
+                # Peer 1 does not receive its own walls/sigils/bursts echoed back
+                reply1 = update(port, 1)
+                self.assertEqual(reply1["walls"], [])
+                self.assertEqual(reply1["sigils"], [])
+                self.assertEqual(reply1["bursts"], [])
+            finally:
+                relay.shutdown()
+                relay.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

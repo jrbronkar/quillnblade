@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 
 use crate::camera::{MainWorldCamera, PlayerRig};
+use crate::combat::state::CombatState;
 
 /// Root entity for the first-person torch & broadsword viewmodel (child of MainWorldCamera).
 #[derive(Component)]
@@ -234,6 +235,7 @@ fn attach_viewmodel_to_camera(
 fn animate_viewmodel_and_torch(
     time: Res<Time>,
     rig: Res<PlayerRig>,
+    combat: Res<CombatState>,
     mut root_q: Query<(&mut Transform, &mut Visibility), With<FirstPersonViewmodel>>,
     mut torch_light_q: Query<&mut PointLight, With<TorchLight>>,
     mut flame_q: Query<
@@ -293,25 +295,67 @@ fn animate_viewmodel_and_torch(
     // Organic flickering warm torchlight (ignites smoothly as you dive into 3D Blade View!)
     let flicker = 1.0 + (t * 13.7).sin() * 0.09 + (t * 23.1).cos() * 0.06 + (t * 7.3).sin() * 0.05;
 
+    let torch_thrust = if combat.torch_thrust_timer > 0.0 {
+        let p = 1.0 - (combat.torch_thrust_timer / combat.torch_thrust_duration).clamp(0.0, 1.0);
+        (p * std::f32::consts::PI).sin()
+    } else {
+        0.0
+    };
+
     if let Ok(mut light) = torch_light_q.single_mut() {
-        light.intensity = 95_000.0 * raise_smooth * flicker;
+        light.intensity = 95_000.0 * raise_smooth * flicker * (1.0 + torch_thrust * 1.4);
     }
 
     for (flame, mut tf) in &mut flame_q {
         let sway_x = (t * 11.0 + if flame.is_inner { 1.3 } else { 0.0 }).sin() * 0.012;
-        let stretch_y = 0.88 + flicker * 0.16;
-        tf.scale = Vec3::new(0.95 + (flicker - 1.0) * 0.4, stretch_y, 0.95);
+        let stretch_y = 0.88 + flicker * 0.16 + torch_thrust * 0.55;
+        tf.scale = Vec3::new(
+            0.95 + (flicker - 1.0) * 0.4 + torch_thrust * 0.35,
+            stretch_y,
+            0.95 + torch_thrust * 0.35,
+        );
         tf.translation.x = sway_x;
     }
 
     if let Ok(mut blade_tf) = blade_q.single_mut() {
         let breathe = (t * 1.65).sin() * 0.018;
-        blade_tf.rotation = Quat::from_euler(EulerRot::YXZ, -0.14, 0.04 + breathe, 0.09);
+        let swing_t = if combat.blade_swing_timer > 0.0 {
+            let p = 1.0 - (combat.blade_swing_timer / combat.blade_swing_duration).clamp(0.0, 1.0);
+            (p * std::f32::consts::PI).sin()
+        } else {
+            0.0
+        };
+        let parry_t = if combat.parry_anim_timer > 0.0 {
+            (combat.parry_anim_timer / 0.42).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        blade_tf.translation = Vec3::new(
+            0.61 - swing_t * 0.34 - parry_t * 0.36,
+            -0.28 - swing_t * 0.10 + parry_t * 0.16,
+            -0.76 - swing_t * 0.22 - parry_t * 0.08,
+        );
+        blade_tf.rotation = Quat::from_euler(
+            EulerRot::YXZ,
+            -0.14 + swing_t * 0.95 + parry_t * 0.35,
+            0.04 + breathe - swing_t * 0.85 + parry_t * 0.25,
+            0.09 + swing_t * 0.55 + parry_t * 1.15,
+        );
     }
 
     if let Ok(mut torch_tf) = torch_q.single_mut() {
         let sway = (t * 2.1).cos() * 0.016;
-        torch_tf.rotation = Quat::from_euler(EulerRot::YXZ, 0.08, 0.08 + sway, -0.06);
+        torch_tf.translation = Vec3::new(
+            -0.705 + torch_thrust * 0.26,
+            -0.29 + torch_thrust * 0.12,
+            -0.78 - torch_thrust * 0.36,
+        );
+        torch_tf.rotation = Quat::from_euler(
+            EulerRot::YXZ,
+            0.08 - torch_thrust * 0.25,
+            0.08 + sway - torch_thrust * 0.42,
+            -0.06,
+        );
     }
 }
 

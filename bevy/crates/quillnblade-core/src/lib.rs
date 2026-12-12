@@ -1,9 +1,17 @@
 pub mod collision;
+pub mod combat;
 pub mod rng;
 pub mod scope;
 pub mod world;
 
 pub use collision::{Collider, PLAYER_RADIUS};
+pub use combat::{
+    COMBAT_SWAP_COOLDOWN_SECS, CombatResources, ConcentrationSpell, ENCOUNTER_ARENA_RADIUS,
+    FORECOURT_APPROACH_XZ, INK_RAMPART_HALF_THICKNESS, InkStrokeKind, LEY_ANCHOR_XZ,
+    MAX_INK_CHARGES, MAX_PLAYER_HP, MAX_PLAYER_STAMINA, NetFireBurst, NetSigil, NetWall,
+    SENTINEL_MAX_HP, SENTINEL_RADIUS, SENTINEL_SPAWN_XZ, SentinelPhase, SentinelSim,
+    classify_stroke, point_to_segment_dist, segments_intersect,
+};
 pub use scope::{PlayerState, Scope, ScopeVisibility};
 pub use world::{
     AnchorLandmark, AnomalyKind, BladeAnomaly, BoulderPlacement, CottagePlacement, CottageStyle,

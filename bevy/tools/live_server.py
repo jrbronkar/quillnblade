@@ -46,6 +46,9 @@ class Relay(socketserver.ThreadingTCPServer):
         self.players = {}
         self.last_seen = {}
         self.last_feedback = {}
+        self.player_walls = {}
+        self.player_sigils = {}
+        self.fire_bursts = deque(maxlen=64)
         self.cooldown = 30
         if state.exists():
             saved = json.loads(state.read_text())
@@ -121,9 +124,31 @@ class Relay(socketserver.ThreadingTCPServer):
                           "position": pos, "yaw": yaw, "active_scope": scope, "name": name}
                 self.players[token] = player
                 self.last_seen[token] = now
-                peers = [p for key, p in self.players.items()
-                         if key != token and now - self.last_seen.get(key, -float("inf")) < 3]
-                return {"peers": peers, "commit": self.commit}
+                if "walls" in message:
+                    self.player_walls[token] = sanitize_walls(message["walls"])
+                if "sigils" in message:
+                    self.player_sigils[token] = sanitize_sigils(message["sigils"])
+                if "bursts" in message:
+                    seen_ids = {b["id"] for _, _, b in self.fire_bursts}
+                    for burst in sanitize_bursts(message["bursts"]):
+                        if burst["id"] not in seen_ids:
+                            self.fire_bursts.append((now, token, burst))
+                            seen_ids.add(burst["id"])
+                while self.fire_bursts and now - self.fire_bursts[0][0] > 2.0:
+                    self.fire_bursts.popleft()
+                active_keys = [key for key in self.players
+                               if key != token and now - self.last_seen.get(key, -float("inf")) < 3]
+                peers = [self.players[key] for key in active_keys]
+                peer_walls = [w for key in active_keys for w in self.player_walls.get(key, ())]
+                peer_sigils = [s for key in active_keys for s in self.player_sigils.get(key, ())]
+                peer_bursts = [b for _, owner, b in self.fire_bursts if owner != token]
+                return {
+                    "peers": peers,
+                    "walls": peer_walls,
+                    "sigils": peer_sigils,
+                    "bursts": peer_bursts,
+                    "commit": self.commit,
+                }
             if message["kind"] != "feedback" or player is None:
                 raise ValueError("join the game before submitting feedback")
             body = message["text"]
@@ -148,6 +173,75 @@ class Relay(socketserver.ThreadingTCPServer):
             with self.lock:
                 self.errors.append("GitHub issue submission failed")
             raise ValueError("GitHub issue submission failed") from None
+
+
+def _valid_num(v, bound=100000):
+    return type(v) in (float, int) and math.isfinite(v) and abs(v) <= bound
+
+
+def _valid_pair(pair):
+    return isinstance(pair, list) and len(pair) == 2 and all(_valid_num(v) for v in pair)
+
+
+def sanitize_walls(raw):
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw[:4]:
+        if not isinstance(item, dict):
+            continue
+        wid = item.get("id")
+        if (type(wid) is int and wid >= 0
+                and _valid_pair(item.get("start"))
+                and _valid_pair(item.get("end"))
+                and _valid_pair(item.get("center"))
+                and _valid_num(item.get("length"), 30)
+                and _valid_num(item.get("yaw"), 100)):
+            out.append({
+                "id": wid,
+                "start": item["start"],
+                "end": item["end"],
+                "center": item["center"],
+                "length": item["length"],
+                "yaw": item["yaw"],
+            })
+    return out
+
+
+def sanitize_sigils(raw):
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw[:4]:
+        if not isinstance(item, dict):
+            continue
+        sid = item.get("id")
+        if (type(sid) is int and sid >= 0
+                and _valid_pair(item.get("center"))
+                and _valid_num(item.get("radius"), 20)):
+            out.append({"id": sid, "center": item["center"], "radius": item["radius"]})
+    return out
+
+
+def sanitize_bursts(raw):
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw[:8]:
+        if not isinstance(item, dict):
+            continue
+        bid = item.get("id")
+        if (type(bid) is int and bid >= 0
+                and _valid_pair(item.get("pos"))
+                and _valid_num(item.get("radius"), 20)
+                and isinstance(item.get("detonation"), bool)):
+            out.append({
+                "id": bid,
+                "pos": item["pos"],
+                "radius": item["radius"],
+                "detonation": item["detonation"],
+            })
+    return out
 
 
 def create_issue(body, context):

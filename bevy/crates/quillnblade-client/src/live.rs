@@ -10,10 +10,17 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
-use quillnblade_core::PlayerState;
+use quillnblade_core::{NetFireBurst, NetSigil, NetWall, PlayerState, ValleyWorld};
 use serde_json::{Value, json};
 
-use crate::{camera::PlayerRig, traveler::Traveler};
+use crate::{
+    camera::{PlayerRig, ValleyWorldRes},
+    combat::{
+        quill::{spawn_cinder_sigil, spawn_ink_rampart, spawn_vfx},
+        state::{CinderSigilEntity, CombatState, InkRampartEntity},
+    },
+    traveler::Traveler,
+};
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
@@ -148,16 +155,29 @@ impl Host {
     }
 }
 
+#[derive(Clone)]
+struct OutboundSnapshot {
+    player: PlayerState,
+    walls: Vec<NetWall>,
+    sigils: Vec<NetSigil>,
+    bursts: Vec<NetFireBurst>,
+}
+
 enum NetworkEvent {
     Restore(PlayerState),
-    Peers(Vec<PlayerState>),
+    Snapshot {
+        peers: Vec<PlayerState>,
+        walls: Vec<NetWall>,
+        sigils: Vec<NetSigil>,
+        bursts: Vec<NetFireBurst>,
+    },
     Disconnected,
 }
 
 #[derive(Resource)]
 struct Connection {
     host: Host,
-    position: Arc<Mutex<Option<PlayerState>>>,
+    outbound: Arc<Mutex<Option<OutboundSnapshot>>>,
     events: Mutex<mpsc::Receiver<NetworkEvent>>,
     feedback_tx: mpsc::Sender<Result<Value, String>>,
     feedback_rx: Mutex<mpsc::Receiver<Result<Value, String>>>,
@@ -165,8 +185,8 @@ struct Connection {
 
 impl Connection {
     fn start(host: Host) -> Self {
-        let position = Arc::new(Mutex::new(None::<PlayerState>));
-        let worker_position = position.clone();
+        let outbound = Arc::new(Mutex::new(None::<OutboundSnapshot>));
+        let worker_outbound = outbound.clone();
         let worker_host = host.clone();
         let (tx, events) = mpsc::sync_channel(2);
         spawn_network(async move {
@@ -182,12 +202,27 @@ impl Connection {
                         joined = true;
                     }
                 } else {
-                    let player = worker_position.lock().unwrap().clone();
-                    if let Some(player) = player {
-                        if let Ok(reply) = worker_host.request("update", json!(player)).await {
+                    let snapshot = worker_outbound.lock().unwrap().clone();
+                    if let Some(snapshot) = snapshot {
+                        let mut payload = json!(snapshot.player);
+                        payload["walls"] = json!(snapshot.walls);
+                        payload["sigils"] = json!(snapshot.sigils);
+                        payload["bursts"] = json!(snapshot.bursts);
+                        if let Ok(reply) = worker_host.request("update", payload).await {
                             if let Ok(peers) = serde_json::from_value(reply["peers"].clone()) {
+                                let walls = serde_json::from_value(reply["walls"].clone())
+                                    .unwrap_or_default();
+                                let sigils = serde_json::from_value(reply["sigils"].clone())
+                                    .unwrap_or_default();
+                                let bursts = serde_json::from_value(reply["bursts"].clone())
+                                    .unwrap_or_default();
                                 if matches!(
-                                    tx.try_send(NetworkEvent::Peers(peers)),
+                                    tx.try_send(NetworkEvent::Snapshot {
+                                        peers,
+                                        walls,
+                                        sigils,
+                                        bursts,
+                                    }),
                                     Err(mpsc::TrySendError::Disconnected(_))
                                 ) {
                                     break;
@@ -207,7 +242,7 @@ impl Connection {
         let (feedback_tx, feedback_rx) = mpsc::channel();
         Self {
             host,
-            position,
+            outbound,
             events: Mutex::new(events),
             feedback_tx,
             feedback_rx: Mutex::new(feedback_rx),
@@ -249,7 +284,7 @@ fn setup(mut commands: Commands) {
             Visibility::Hidden,
         ))
         .with_children(|panel| {
-            panel.spawn(Text::new("Send feedback | F2 to close"));
+            panel.spawn(Text::new("Send feedback | ESC to close"));
             panel
                 .spawn((
                     Node {
@@ -289,18 +324,22 @@ fn feedback_input(
     mut rig: ResMut<PlayerRig>,
     mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>,
 ) {
-    if keys.just_pressed(KeyCode::F2) {
+    let mut opened_this_frame = false;
+    if (!feedback.open && keys.just_pressed(KeyCode::Digit2)) || keys.just_pressed(KeyCode::F2) {
         feedback.open = !feedback.open;
         if feedback.open {
+            opened_this_frame = true;
             rig.mouse_captured = false;
             if let Ok(mut cursor) = cursor.single_mut() {
                 cursor.grab_mode = CursorGrabMode::None;
                 cursor.visible = true;
             }
         }
+    } else if feedback.open && keys.just_pressed(KeyCode::Escape) {
+        feedback.open = false;
     }
     for event in events.read() {
-        if !feedback.open || feedback.pending || event.state != ButtonState::Pressed {
+        if opened_this_frame || !feedback.open || feedback.pending || event.state != ButtonState::Pressed {
             continue;
         }
         match &event.logical_key {
@@ -379,18 +418,29 @@ fn feedback_ui(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn sync_players(
     mut commands: Commands,
     net: Option<Res<Connection>>,
+    world_res: Res<ValleyWorldRes>,
     mut rig: ResMut<PlayerRig>,
+    mut combat: ResMut<CombatState>,
     mut markers: Query<(Entity, &mut Peer)>,
+    rampart_q: Query<(Entity, &InkRampartEntity)>,
+    sigil_q: Query<(Entity, &CinderSigilEntity)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     art: Res<crate::pixel_art::PixelArtAssets>,
     mut last_sync: Local<Option<f64>>,
+    mut seeded_prefix: Local<bool>,
     time: Res<Time<Real>>,
 ) {
     let Some(net) = net else { return };
+    if !*seeded_prefix {
+        combat.seed_net_prefix(&net.host.session);
+        *seeded_prefix = true;
+    }
+
     let mut latest = None;
     for event in net.events.lock().unwrap().try_iter() {
         match event {
@@ -399,24 +449,158 @@ fn sync_players(
                 rig.yaw = state.yaw;
                 rig.target_scope = state.active_scope;
             }
-            NetworkEvent::Peers(peers) => {
+            NetworkEvent::Snapshot {
+                peers,
+                walls,
+                sigils,
+                bursts,
+            } => {
                 *last_sync = Some(time.elapsed_secs_f64());
-                latest = Some(peers);
+                latest = Some((peers, walls, sigils, bursts));
             }
             NetworkEvent::Disconnected => {
                 if last_sync.is_some_and(|last| time.elapsed_secs_f64() - last > 3.0) {
-                    latest = Some(Vec::new());
+                    latest = Some((Vec::new(), Vec::new(), Vec::new(), Vec::new()));
                 }
             }
         }
     }
-    *net.position.lock().unwrap() = Some(PlayerState::new(
-        0,
-        rig.pos.to_array(),
-        rig.yaw,
-        rig.target_scope,
-    ));
-    let Some(mut peers) = latest else { return };
+
+    // Publish local player pose + local drawn walls/sigils + recent fire bursts
+    let local_walls: Vec<NetWall> = rampart_q
+        .iter()
+        .filter(|(_, r)| !r.remote)
+        .map(|(_, r)| NetWall {
+            id: r.net_id,
+            start: r.start,
+            end: r.end,
+            center: r.center,
+            length: r.length,
+            yaw: r.yaw,
+        })
+        .collect();
+    let local_sigils: Vec<NetSigil> = sigil_q
+        .iter()
+        .filter(|(_, s)| !s.remote)
+        .map(|(_, s)| NetSigil {
+            id: s.net_id,
+            center: s.center,
+            radius: s.radius,
+        })
+        .collect();
+    let local_bursts = combat.pending_bursts.clone();
+    *net.outbound.lock().unwrap() = Some(OutboundSnapshot {
+        player: PlayerState::new(0, rig.pos.to_array(), rig.yaw, rig.target_scope),
+        walls: local_walls,
+        sigils: local_sigils,
+        bursts: local_bursts,
+    });
+
+    let Some((mut peers, remote_walls, remote_sigils, remote_bursts)) = latest else {
+        return;
+    };
+    // Clear pending bursts once a relay round-trip has completed
+    combat.pending_bursts.clear();
+
+    // 1. Reconcile remote Ink Rampart walls (physical 3D walls + collision!)
+    let world = &world_res.0;
+    for (entity, rampart) in &rampart_q {
+        if rampart.remote && !remote_walls.iter().any(|w| w.id == rampart.net_id) {
+            commands.entity(entity).despawn();
+        }
+    }
+    for wall in &remote_walls {
+        let exists = rampart_q
+            .iter()
+            .any(|(_, r)| r.remote && r.net_id == wall.id);
+        if !exists {
+            spawn_ink_rampart(
+                &mut commands,
+                &mut meshes,
+                &mut materials,
+                world,
+                wall.id,
+                true,
+                wall.start,
+                wall.end,
+                wall.center,
+                wall.length,
+                wall.yaw,
+            );
+        }
+    }
+
+    // 2. Reconcile remote Cinder Sigils (visible & ignitable by your Torch!)
+    for (entity, sigil) in &sigil_q {
+        if sigil.remote && !remote_sigils.iter().any(|s| s.id == sigil.net_id) {
+            commands.entity(entity).despawn();
+        }
+    }
+    for sigil in &remote_sigils {
+        let exists = sigil_q
+            .iter()
+            .any(|(_, s)| s.remote && s.net_id == sigil.id);
+        if !exists {
+            spawn_cinder_sigil(
+                &mut commands,
+                &mut meshes,
+                &mut materials,
+                world,
+                sigil.id,
+                true,
+                sigil.center,
+                sigil.radius,
+            );
+        }
+    }
+
+    // 3. Play remote Torch flames & Cinder Sigil detonations!
+    for burst in &remote_bursts {
+        if combat.seen_remote_bursts.contains(&burst.id) {
+            continue;
+        }
+        combat.seen_remote_bursts.push(burst.id);
+        if combat.seen_remote_bursts.len() > 64 {
+            combat.seen_remote_bursts.remove(0);
+        }
+        let by = ValleyWorld::terrain_height(burst.pos[0], burst.pos[1], world.seed);
+        if burst.detonation {
+            spawn_vfx(
+                &mut commands,
+                &mut meshes,
+                &mut materials,
+                Vec3::new(burst.pos[0], by + 0.5, burst.pos[1]),
+                Color::srgb(1.0, 0.42, 0.08),
+                Vec3::new(burst.radius * 0.9, 0.8, burst.radius * 0.9),
+                Vec3::new(burst.radius * 2.4, 5.5, burst.radius * 2.4),
+                0.55,
+                3.2,
+            );
+            // If a teammate detonated one of OUR local Cinder Sigils, consume it!
+            for (entity, sigil) in &sigil_q {
+                if !sigil.remote
+                    && (sigil.center[0] - burst.pos[0]).hypot(sigil.center[1] - burst.pos[1])
+                        <= sigil.radius + 1.2
+                {
+                    commands.entity(entity).despawn();
+                }
+            }
+        } else {
+            spawn_vfx(
+                &mut commands,
+                &mut meshes,
+                &mut materials,
+                Vec3::new(burst.pos[0], by + 0.9, burst.pos[1]),
+                Color::srgb(1.0, 0.52, 0.12),
+                Vec3::new(0.9, 0.25, 0.9),
+                Vec3::new(burst.radius * 2.0, 1.3, burst.radius * 2.0),
+                0.28,
+                1.1,
+            );
+        }
+    }
+
+    // 4. Reconcile peer avatars
     for (entity, mut marker) in &mut markers {
         if let Some(index) = peers.iter().position(|p| p.id == marker.id) {
             let peer = peers.swap_remove(index);

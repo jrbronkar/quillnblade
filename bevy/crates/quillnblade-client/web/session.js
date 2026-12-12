@@ -28,3 +28,28 @@ export async function sendGameRequest(body, timeoutMs) {
 export function delay(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
+
+export function browserBaseline() {
+    return new URLSearchParams(window.location.search).has("baseline");
+}
+
+export function browserAssetRoot() {
+    return window.quillnbladeAssetRoot || "assets";
+}
+
+export function useProceduralTraveler() {
+    return new URLSearchParams(window.location.search).get("baseline") === "procedural";
+}
+
+export function reportBrowserBaseline(report, firstUpdate) {
+    if (firstUpdate) {
+        performance.mark("qnb-first-update");
+        const load = performance.measure("qnb-client-startup", "qnb-client-load", "qnb-first-update");
+        console.info("QNB browser startup", { milliseconds: load.duration, browser: navigator.userAgent });
+        return;
+    }
+    const resources = performance.getEntriesByType("resource")
+        .filter(entry => /quillnblade\.(js|wasm)|quillnblade_bg\.wasm|\/assets\//.test(entry.name))
+        .map(({ name, transferSize, encodedBodySize }) => ({ name, transferSize, encodedBodySize }));
+    console.info(report, resources);
+}

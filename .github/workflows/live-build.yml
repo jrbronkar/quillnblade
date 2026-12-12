@@ -21,6 +21,7 @@ jobs:
           persist-credentials: false
       - run: cargo test --workspace --locked
       - run: python3 -B tools/test_live.py
+      - run: python3 -B tools/test_traveler.py
       - name: Build the browser client
         run: |
           rustup target add wasm32-unknown-unknown

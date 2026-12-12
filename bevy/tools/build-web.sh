@@ -15,4 +15,8 @@ mkdir -p "$out"
 "$bindgen" --target web --no-typescript --out-name quillnblade --out-dir "$out" \
     "$target_dir/wasm32-unknown-unknown/debug/quillnblade-client.wasm"
 cp web/index.html "$out/"
+test -s assets/characters/traveler.glb
+test -s assets/characters/traveler.png
+mkdir -p "$out/assets"
+cp -R assets/. "$out/assets/"
 gzip -n -c "$out/quillnblade_bg.wasm" > "$out/quillnblade_bg.wasm.gz"

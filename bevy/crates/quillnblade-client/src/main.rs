@@ -1,7 +1,9 @@
+mod baseline;
 mod camera;
 mod live;
 mod pixel_art;
 mod post_process;
+mod traveler;
 mod viewmodel;
 mod world_render;
 
@@ -18,46 +20,50 @@ fn main() {
     let world = ValleyWorld::generate(ValleyWorld::DEFAULT_SEED);
     let rig = PlayerRig::from_world(&world);
 
-    App::new()
-        .add_plugins(
-            DefaultPlugins
-                .set(WindowPlugin {
-                    primary_window: Some(Window {
-                        title: "Quill & Blade — QUILL VIEW (2D) | [TAB] Flip | [WASD] Move".into(),
-                        resolution: WindowResolution::new(1280, 720),
-                        #[cfg(target_arch = "wasm32")]
-                        canvas: Some("#game".into()),
-                        #[cfg(target_arch = "wasm32")]
-                        fit_canvas_to_parent: true,
-                        #[cfg(target_arch = "wasm32")]
-                        prevent_default_event_handling: true,
-                        ..default()
-                    }),
-                    ..default()
-                })
-                .set(AssetPlugin {
-                    // Resolve workspace-root `assets/` cleanly whether launched via `cargo run`
-                    // from workspace root or from `crates/quillnblade-client`.
-                    file_path: resolve_assets_path(),
-                    watch_for_changes_override: Some(!cfg!(target_arch = "wasm32")),
+    let mut app = App::new();
+    baseline::Baseline::configure(&mut app);
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "Quill & Blade — QUILL VIEW (2D) | [TAB] Flip | [WASD] Move".into(),
+                    resolution: WindowResolution::new(1280, 720),
+                    #[cfg(target_arch = "wasm32")]
+                    canvas: Some("#game".into()),
+                    #[cfg(target_arch = "wasm32")]
+                    fit_canvas_to_parent: true,
+                    #[cfg(target_arch = "wasm32")]
+                    prevent_default_event_handling: true,
                     ..default()
                 }),
-        )
-        .insert_resource(ValleyWorldRes(world))
-        .insert_resource(rig)
-        .insert_resource(AmbientLight {
-            color: Color::srgb(0.82, 0.84, 0.80),
-            brightness: 560.0,
-            ..default()
-        })
-        .add_plugins((
-            PostProcessPlugin,
-            CameraRigPlugin,
-            WorldRenderPlugin,
-            ViewmodelPlugin,
-            live::LivePlugin,
-        ))
-        .run();
+                ..default()
+            })
+            .set(AssetPlugin {
+                // Resolve workspace-root `assets/` cleanly whether launched via `cargo run`
+                // from workspace root or from `crates/quillnblade-client`.
+                file_path: resolve_assets_path(),
+                watch_for_changes_override: Some(!cfg!(target_arch = "wasm32")),
+                #[cfg(target_arch = "wasm32")]
+                meta_check: bevy::asset::AssetMetaCheck::Never,
+                ..default()
+            }),
+    )
+    .insert_resource(ValleyWorldRes(world))
+    .insert_resource(rig)
+    .insert_resource(AmbientLight {
+        color: Color::srgb(0.82, 0.84, 0.80),
+        brightness: 560.0,
+        ..default()
+    })
+    .add_plugins((
+        PostProcessPlugin,
+        CameraRigPlugin,
+        WorldRenderPlugin,
+        ViewmodelPlugin,
+        traveler::TravelerPlugin,
+        live::LivePlugin,
+    ))
+    .run();
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -73,5 +79,12 @@ fn resolve_assets_path() -> String {
 
 #[cfg(target_arch = "wasm32")]
 fn resolve_assets_path() -> String {
-    "assets".into()
+    browser_asset_root()
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen(module = "/web/session.js")]
+extern "C" {
+    #[wasm_bindgen(js_name = browserAssetRoot)]
+    fn browser_asset_root() -> String;
 }

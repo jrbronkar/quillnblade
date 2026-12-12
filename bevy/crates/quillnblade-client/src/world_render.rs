@@ -98,18 +98,21 @@ fn spawn_valley_world(
     ));
 
     // 3. Side-profile 16-bit hooded Pixel Hero + grounded oval jump shadow!
-    let hero_scale = Vec3::new(2.2, 2.75, 1.0);
-    commands.spawn((
-        Mesh3d(meshes.add(Rectangle::new(1.0, 1.0))),
-        MeshMaterial3d(art.hero_frames[0].clone()),
-        crate::camera::hero_card(Vec3::from_array(world.spawn_pos), false, hero_scale),
-        Visibility::Visible,
-        PlayerAvatar {
-            base_scale: hero_scale,
-            facing_left: false,
-            clip: default(),
-        },
-    ));
+    let card = commands
+        .spawn((
+            Mesh3d(meshes.add(Rectangle::default())),
+            MeshMaterial3d(art.hero_frames[0].clone()),
+            Visibility::Hidden,
+        ))
+        .id();
+    commands
+        .spawn((
+            PlayerAvatar,
+            crate::traveler::Traveler::new(card, None),
+            Transform::from_translation(Vec3::from_array(world.spawn_pos)),
+            Visibility::Inherited,
+        ))
+        .add_child(card);
     commands.spawn((
         Mesh3d(meshes.add(Rectangle::new(1.85, 0.95))),
         MeshMaterial3d(art.hero_shadow.clone()),

@@ -39,7 +39,7 @@ Treat sixty seconds as a pacing target. Leave players free to explore, reverse t
 ## Starting point
 
 - [The camera and traveler MVP](COHESION.md) couples lens width to distance, blends movement heading, animates procedural Quill travelers and shows a simple 3D companion. The well has a gold ridge and teal bucket. Native captures used a simulated peer. A real two-browser test is outstanding.
-- [The Blender workflow](art/README.md) produces a GLB and a 12-pose strip from one editable traveler. It uses rigid parts and a single animation timeline. Bevy still draws its own characters. Generated previews under target/ are local build products.
+- [The Blender workflow](art/README.md) produces a GLB and a 12-pose strip from one editable traveler. It uses rigid parts and a single animation timeline. Bevy loads a checked-in runtime bake with the procedural artwork available as a fallback. Generated previews under target/ are local build products.
 - The remaining work below is proposed. Start with **A0**. Pick one unchecked task per review. Record the task ID, dependencies, files touched, evidence and remaining gaps in the PR. Update this checklist when the acceptance criteria are demonstrated. Coordinate edits to the binary Blender source and shared rendering systems before concurrent work.
 
 ## Art direction

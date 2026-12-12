@@ -120,6 +120,9 @@ class LiveTest(unittest.TestCase):
                 web.mkdir(parents=True)
                 (web / "index.html").write_text('<script>import("./quillnblade.js")</script>')
                 (web / "quillnblade.js").write_text(commit)
+                assets = web / "assets" / "characters"
+                assets.mkdir(parents=True)
+                (assets / "traveler.glb").write_text(commit)
             deployment.write_text(json.dumps({"current": FIRST}))
             with Relay(("127.0.0.1", 0), root / "players", root / "config", FIRST,
                        deployment) as relay:
@@ -136,6 +139,10 @@ class LiveTest(unittest.TestCase):
                             self.assertIn(f"/build/{SECOND}/quillnblade.js".encode(), response.read())
                         with urlopen(f"{url}/build/{FIRST}/quillnblade.js", timeout=1) as response:
                             self.assertEqual(response.read(), FIRST.encode())
+                        for commit in (FIRST, SECOND, FIRST):
+                            with urlopen(f"{url}/build/{commit}/assets/characters/traveler.glb",
+                                         timeout=1) as response:
+                                self.assertEqual(response.read(), commit.encode())
                     finally:
                         browser.shutdown()
                         worker.join()

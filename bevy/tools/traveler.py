@@ -1,11 +1,12 @@
 """Run with Blender in background mode, from the Bevy workspace."""
+import os
 from pathlib import Path
 import bpy
 from mathutils import Vector
 
 root = Path.cwd()
-source = root / "art/traveler.blend"
-out = root / "target/art"
+source = Path(os.environ.get("QNB_TRAVELER_SOURCE", root / "art/traveler.blend"))
+out = Path(os.environ.get("QNB_TRAVELER_OUT", root / "target/art"))
 out.mkdir(parents=True, exist_ok=True)
 scene = bpy.context.scene
 

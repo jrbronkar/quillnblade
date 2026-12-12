@@ -13,7 +13,7 @@ use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use quillnblade_core::PlayerState;
 use serde_json::{Value, json};
 
-use crate::camera::PlayerRig;
+use crate::{camera::PlayerRig, traveler::Traveler};
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
@@ -72,14 +72,7 @@ struct Peer {
     yaw: f32,
     left: bool,
     walking_until: f64,
-    clip: crate::camera::HeroClip,
-    card: Entity,
-    model: Entity,
 }
-#[derive(Component)]
-struct CompanionCard;
-#[derive(Component)]
-struct CompanionModel;
 
 #[derive(Clone)]
 struct Host {
@@ -429,7 +422,7 @@ fn sync_players(
             let peer = peers.swap_remove(index);
             let target = Vec3::from_array(peer.position);
             let delta = target - marker.target;
-            if delta.length_squared() > 0.0001 {
+            if Vec2::new(delta.x, delta.z).length_squared() > 0.0001 {
                 marker.walking_until = time.elapsed_secs_f64() + 0.22;
             }
             if delta.x.abs() > 0.01 {
@@ -441,16 +434,28 @@ fn sync_players(
             commands.entity(entity).despawn();
         }
     }
+    let marker = (!peers.is_empty()).then(|| {
+        (
+            meshes.add(Torus::new(0.66, 0.76)),
+            materials.add(StandardMaterial {
+                base_color: Color::srgb_u8(47, 161, 157),
+                unlit: true,
+                ..default()
+            }),
+        )
+    });
     for peer in peers {
         let target = Vec3::from_array(peer.position);
         let card = commands
             .spawn((
-                CompanionCard,
+                Visibility::Hidden,
                 Mesh3d(meshes.add(Rectangle::default())),
                 MeshMaterial3d(art.companion_frames[0].clone()),
             ))
             .id();
         let model = spawn_companion(&mut commands, &mut meshes, &mut materials);
+        let mut visual = Traveler::new(card, Some(model));
+        visual.yaw = peer.yaw;
         commands
             .spawn((
                 Peer {
@@ -459,14 +464,21 @@ fn sync_players(
                     yaw: peer.yaw,
                     left: peer.yaw.sin() > 0.,
                     walking_until: 0.,
-                    clip: default(),
-                    card,
-                    model,
                 },
+                visual,
                 Transform::from_translation(target),
                 Visibility::Inherited,
             ))
-            .add_children(&[card, model]);
+            .add_children(&[card, model])
+            .with_children(|root| {
+                if let Some((mesh, material)) = &marker {
+                    root.spawn((
+                        Mesh3d(mesh.clone()),
+                        MeshMaterial3d(material.clone()),
+                        Transform::from_xyz(0., 0.10, 0.),
+                    ));
+                }
+            });
     }
 }
 
@@ -480,7 +492,7 @@ fn spawn_companion(
     let [cloth, ink, scarf] =
         [OCHRE, TUNIC, TEAL].map(|[r, g, b, _]| materials.add(Color::srgb_u8(r, g, b)));
     commands
-        .spawn((CompanionModel, Transform::default(), Visibility::Hidden))
+        .spawn((Transform::default(), Visibility::Hidden))
         .with_children(|root| {
             for (size, offset, mat) in [
                 ([0.22, 0.68, 0.30], [-0.16, 0.34, 0.], &ink),
@@ -504,47 +516,13 @@ fn spawn_companion(
         .id()
 }
 
-fn animate_peers(
-    time: Res<Time<Real>>,
-    rig: Res<PlayerRig>,
-    art: Res<crate::pixel_art::PixelArtAssets>,
-    mut peers: Query<(&mut Peer, &mut Transform)>,
-    mut cards: Query<
-        (
-            &mut Transform,
-            &mut Visibility,
-            &mut MeshMaterial3d<StandardMaterial>,
-        ),
-        (With<CompanionCard>, Without<Peer>),
-    >,
-    mut models: Query<
-        (&mut Transform, &mut Visibility),
-        (With<CompanionModel>, Without<Peer>, Without<CompanionCard>),
-    >,
-) {
-    for (mut peer, mut root) in &mut peers {
-        root.translation = root
-            .translation
-            .lerp(peer.target, 1. - (-22. * time.delta_secs()).exp());
-        let walking = time.elapsed_secs_f64() < peer.walking_until;
-        let frame = peer.clip.frame(time.delta_secs(), walking);
-        let flat = rig.dive_t < 0.64;
-        if let Ok((mut tf, mut vis, mut mat)) = cards.get_mut(peer.card) {
-            *vis = if flat {
-                Visibility::Inherited
-            } else {
-                Visibility::Hidden
-            };
-            *tf = crate::camera::hero_card(Vec3::ZERO, peer.left, Vec3::new(2.2, 2.75, 1.));
-            mat.0 = art.companion_frames[frame].clone();
-        }
-        if let Ok((mut tf, mut vis)) = models.get_mut(peer.model) {
-            *vis = if flat {
-                Visibility::Hidden
-            } else {
-                Visibility::Inherited
-            };
-            tf.rotation = Quat::from_rotation_y(peer.yaw);
-        }
+fn animate_peers(time: Res<Time<Real>>, mut peers: Query<(&Peer, &mut Transform, &mut Traveler)>) {
+    let response = 1. - (-22. * time.delta_secs()).exp();
+    for (peer, mut root, mut traveler) in &mut peers {
+        root.translation = root.translation.lerp(peer.target, response);
+        traveler.walking = time.elapsed_secs_f64() < peer.walking_until;
+        traveler.left = peer.left;
+        let turn = peer.yaw - traveler.yaw;
+        traveler.yaw += turn.sin().atan2(turn.cos()) * response;
     }
 }

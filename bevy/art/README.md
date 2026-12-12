@@ -14,8 +14,37 @@ nix run .#blender -- --background --factory-startup --python-exit-code 1 --pytho
 
 The exporter opens the saved file without writing to it. If the source is missing, it creates a starter scene. Keep the source under version control. Blender backups and generated assets stay local.
 
-- `target/art/traveler.glb` contains one synchronized animation of rigid parts. In Blender, frames 1–5 are idle and 6–12 are walking at 10 fps. The GLB starts at zero, with walking beginning at 0.5 seconds. Split the poses into loops before runtime use.
+- `target/art/traveler.glb` contains one synchronized animation of rigid parts. In Blender, frames 1–5 are idle and 6–12 are walking at 10 fps. The GLB starts at zero, with walking beginning at 0.5 seconds. The runtime samples each section as a separate loop.
 - `target/art/traveler.png` is a transparent horizontal strip of twelve 18 × 22 poses in the same order. Sample with nearest filtering. The side view faces right. The bottom row is reserved for the outline.
 - Keep boots at Z = 0 and face +Y in Blender. The glTF export maps this to Y up and −Z forward. For the sprite bake, use mesh surfaces with a solid Principled BSDF Base Color and keep the node's default name. The baker samples the geometry directly and ignores textures, lights and shader graphs.
 
-These are preview exports. The Bevy client still uses its built-in artwork. No Blender dependency is required for playing, testing or building the web client.
+The default output directory is for preview and verification. Release assets live in the asset tree described below.
+
+## Runtime fixture
+
+Bevy and the browser bundle ship the generated files in `assets/characters/`. Regenerate
+both from the same Blender invocation and commit them together. The game loads the GLB
+and PNG asynchronously and uses procedural art while either representation is unavailable.
+The browser resolves assets relative to its own build, which also keeps an already-open
+tab on matching assets across a deployment. Blender is optional for build and play.
+
+```sh
+nix run .#blender -- --background --factory-startup --python-exit-code 1 --python tools/traveler.py
+cmp target/art/traveler.glb assets/characters/traveler.glb
+cmp target/art/traveler.png assets/characters/traveler.png
+python3 -B tools/test_traveler.py
+```
+
+`QNB_TRAVELER_OUT` selects a scratch output directory. `QNB_TRAVELER_SOURCE` selects
+a scratch Blender copy for experiments. The saved Blender Principled Base Colors feed
+both the GLB material factors and the shaded PNG. The prototype ochre and river teal are
+`#D09836` and `#2FA19D`, respectively. The fixture test checks those sRGB colors after
+linearization against the exported material factors.
+
+Both renderers use the actor's ground position as the pivot. A cell covers 18 × 22
+pixels at 8 pixels per world unit. The boot plane is one pixel above the bottom
+edge so the outline has room below it. The GLB uses world units at scale 1.
+The sprite faces east and mirrors in Quill. The GLB faces −Z at yaw zero.
+A shared clock advances either idle poses 0–4 (0.5 s) or walk poses 5–11 (0.7 s).
+The sprite selects the current cell and the GLB interpolates within that loop,
+holding its last key until the loop wraps. Changing scope leaves the clock running.

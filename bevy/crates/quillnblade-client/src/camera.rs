@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use quillnblade_core::{Scope, ValleyWorld};
 
-use crate::pixel_art::PixelArtAssets;
+use crate::traveler::Traveler;
 
 /// Marker component for the main 3D/2D unified world camera (renders into the low-res buffer).
 #[derive(Component)]
@@ -14,13 +14,8 @@ pub struct MainWorldCamera;
 #[derive(Component)]
 pub struct WorldKeyLight;
 
-/// Player's 16-bit animated side-profile Pixel Hero sprite (visible in 2D Quill View).
 #[derive(Component)]
-pub struct PlayerAvatar {
-    pub base_scale: Vec3,
-    pub facing_left: bool,
-    pub clip: HeroClip,
-}
+pub struct PlayerAvatar;
 
 /// Crisp pixel oval shadow pinned to the ground beneath the hero (stays grounded when jumping!).
 #[derive(Component)]
@@ -80,23 +75,6 @@ impl PlayerRig {
     }
 }
 
-#[derive(Default)]
-pub struct HeroClip {
-    walking: bool,
-    elapsed: f32,
-}
-impl HeroClip {
-    pub fn frame(&mut self, dt: f32, walking: bool) -> usize {
-        if walking != self.walking {
-            self.elapsed = 0.;
-            self.walking = walking;
-        }
-        let (first, count) = if walking { (5, 7) } else { (0, 5) };
-        self.elapsed = (self.elapsed + dt) % (count as f32 * 0.1);
-        first + (self.elapsed * 10.) as usize % count
-    }
-}
-
 pub fn hero_card(feet: Vec3, left: bool, scale: Vec3) -> Transform {
     let rotation = Quat::from_rotation_x(-0.58);
     // Bottom of the boot outline is row 21 on a 22 pixel canvas.
@@ -146,6 +124,8 @@ impl Plugin for CameraRigPlugin {
             (
                 handle_scope_toggle_and_cursor.run_if(gameplay_input),
                 update_player_movement.run_if(gameplay_input),
+                crate::baseline::run_route,
+                update_local_traveler,
                 update_camera_dive_and_atmosphere,
                 update_window_title_hud,
             )
@@ -154,8 +134,11 @@ impl Plugin for CameraRigPlugin {
     }
 }
 
-fn gameplay_input(feedback: Res<crate::live::Feedback>) -> bool {
-    !feedback.open
+fn gameplay_input(
+    feedback: Res<crate::live::Feedback>,
+    baseline: Option<Res<crate::baseline::Baseline>>,
+) -> bool {
+    !feedback.open && baseline.is_none()
 }
 
 /// Toggle 2D Pixel Quill View <-> 3D Massive-Scale Blade View with TAB only (Space is Jump!).
@@ -201,18 +184,8 @@ fn update_player_movement(
     mouse_buttons: Res<ButtonInput<MouseButton>>,
     mut mouse_motion: MessageReader<MouseMotion>,
     world_res: Res<ValleyWorldRes>,
-    sprites: Option<Res<PixelArtAssets>>,
     mut rig: ResMut<PlayerRig>,
-    mut avatar_q: Query<
-        (
-            &mut PlayerAvatar,
-            &mut Transform,
-            &mut Visibility,
-            &mut MeshMaterial3d<StandardMaterial>,
-        ),
-        Without<HeroGroundShadow>,
-    >,
-    mut shadow_q: Query<(&mut Transform, &mut Visibility), With<HeroGroundShadow>>,
+    mut avatar_q: Query<&mut Traveler, With<PlayerAvatar>>,
 ) {
     let dt = time.delta_secs().min(0.1);
     let world = &world_res.0;
@@ -323,33 +296,26 @@ fn update_player_movement(
     rig.nearest_anomaly = reading.nearest_anomaly_name;
     rig.nearest_anomaly_dist = reading.nearest_anomaly_dist;
 
-    // 6. Update side-profile Pixel Hero sprite + grounded oval shadow (stays on ground during jump!)
-    let hero_fade = 1. - smooth((rig.dive_t - 0.56) / 0.15);
-    if let Ok((mut avatar, mut tf, mut vis, mut mat)) = avatar_q.single_mut() {
-        if horiz_input < -0.1 {
-            avatar.facing_left = true;
-        } else if horiz_input > 0.1 {
-            avatar.facing_left = false;
-        }
+    if horiz_input.abs() > 0.1
+        && let Ok(mut avatar) = avatar_q.single_mut()
+    {
+        avatar.left = horiz_input < 0.;
+    }
+}
 
-        if hero_fade <= 0.02 {
-            *vis = Visibility::Hidden;
-        } else {
-            *vis = Visibility::Inherited;
-            *tf = hero_card(
-                rig.pos + Vec3::Y * rig.jump_offset,
-                avatar.facing_left,
-                avatar.base_scale * hero_fade,
-            );
-            let frame = if rig.jump_offset > 0.15 {
-                6
-            } else {
-                avatar.clip.frame(dt, rig.is_moving)
-            };
-            if let Some(ref art) = sprites {
-                mat.0 = art.hero_frames[frame].clone();
-            }
-        }
+fn update_local_traveler(
+    rig: Res<PlayerRig>,
+    mut avatar_q: Query<
+        (&mut Traveler, &mut Transform),
+        (With<PlayerAvatar>, Without<HeroGroundShadow>),
+    >,
+    mut shadow_q: Query<(&mut Transform, &mut Visibility), With<HeroGroundShadow>>,
+) {
+    let hero_fade = 1. - smooth((rig.dive_t - 0.56) / 0.15);
+    if let Ok((mut avatar, mut transform)) = avatar_q.single_mut() {
+        avatar.walking = rig.is_moving;
+        avatar.yaw = rig.yaw;
+        transform.translation = rig.pos + Vec3::Y * rig.jump_offset;
     }
 
     if let Ok((mut sh_tf, mut sh_vis)) = shadow_q.single_mut() {

@@ -51,7 +51,10 @@
       status.textContent = "Loading the valley…";
       try {
         sessionStorage.setItem("quillnblade-name", player);
-        const { default: init } = await import("./quillnblade.js");
+        const clientUrl = new URL("./quillnblade.js", window.location.href);
+        window.quillnbladeAssetRoot = new URL("./assets", clientUrl).pathname;
+        performance.mark("qnb-client-load");
+        const { default: init } = await import(clientUrl.href);
         stage.hidden = false;
         lobby.hidden = true;
         await init();

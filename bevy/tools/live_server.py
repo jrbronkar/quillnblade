@@ -267,7 +267,7 @@ class BrowserHandler(BaseHTTPRequestHandler):
             root = deployment.parent / "releases" / match[1] / "web"
             path = match[2]
         if path.startswith("/assets/"):
-            root = self.server.assets
+            root = self.server.assets or (root / "assets" if root else None)
             path = path.removeprefix("/assets/")
         if not root:
             self.send_error(404)

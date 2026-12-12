@@ -73,6 +73,116 @@ fn tower(k: &mut Kit, lit: &mut Kit, x: f32, z: f32, r: f32, h: f32, needle: f32
     spire(k, x, z, h, r * 1.16, needle);
 }
 
+// The south front is visible at two very different scales. Keep the tracery
+// in the existing two batches and reserve the brightest glass for the centre.
+fn rose(k: &mut Kit, lit: &mut Kit, y: f32, z: f32, r: f32) {
+    let disc = |kit: &mut Kit, x, h, depth, radius, color| {
+        kit.add(
+            Cylinder::new(radius, 0.08).mesh().resolution(24).build(),
+            [x, h, depth],
+            Quat::from_rotation_x(FRAC_PI_2),
+            color,
+        );
+    };
+    disc(k, 0., y, z, r * 1.15, BRASS);
+    disc(k, 0., y, z + 0.06, r * 1.06, RECESS);
+    for i in 0..8 {
+        let a = i as f32 * TAU / 8.;
+        let (s, c) = a.sin_cos();
+        let x = r * 0.64 * s;
+        let h = y + r * 0.64 * c;
+        disc(k, x, h, z + 0.12, r * 0.28, BRASS);
+        disc(
+            lit,
+            x,
+            h,
+            z + 0.18,
+            r * 0.215,
+            if i % 2 == 0 { 0xffe396 } else { 0xef7737 },
+        );
+        k.add(
+            Cuboid::new(r * 0.07, r * 0.48, 0.09).into(),
+            [x, h, z + 0.26],
+            Quat::from_rotation_z(-a),
+            RECESS,
+        );
+    }
+    disc(k, 0., y, z + 0.12, r * 0.39, BRASS);
+    disc(lit, 0., y, z + 0.18, r * 0.30, 0xffefb5);
+    k.add(
+        Cuboid::new(r * 0.24, r * 0.24, 0.12).into(),
+        [0., y, z + 0.27],
+        Quat::from_rotation_z(TAU / 8.),
+        RECESS,
+    );
+}
+
+fn gate_wings(k: &mut Kit, lit: &mut Kit, s: f32) {
+    // Stepped piers and paired stone needles frame the recessed doors.
+    for (x, h) in [(6.15, 16.), (9.35, 21.)] {
+        k.block([s * x, h / 2., 31.6], [0.88, h, 1.65], BASALT);
+        k.block([s * x, h / 2., 32.46], [0.32, h, 0.19], EDGE);
+        for y in [0.5, 2.1, 7.8, h - 0.6] {
+            k.block([s * x, y, 31.8], [1.21, 0.44, 1.91], SLATE);
+            k.block([s * x, y + 0.24, 31.8], [1.27, 0.09, 1.97], EDGE);
+        }
+        spire(k, s * x, 31.6, h, 0.86, 4.5);
+    }
+    // Sewn gold chevrons around a split lozenge on a wine-red gonfalon.
+    let x = s * 7.75;
+    k.block([x, 14.9, 32.58], [3.1, 0.15, 0.18], BRASS);
+    for i in -4..=4 {
+        let u = i as f32 * 0.24;
+        let h = 9.8 - u.abs() * 1.4;
+        k.block(
+            [x + u, 14.88 - h / 2., 32.57],
+            [0.245, h, 0.16],
+            match i {
+                -4 | 4 => BRASS,
+                -2 | 1 => 0x7c1734,
+                _ => 0xb72840,
+            },
+        );
+    }
+    for t in [-1., 1.] {
+        for y in [6.22, 6.72, 13.15] {
+            k.add(
+                Cuboid::new(1.42, 0.11, 0.1).into(),
+                [x + t * 0.47, y, 32.69],
+                Quat::from_rotation_z(t * 0.82),
+                BRASS,
+            );
+        }
+    }
+    for (size, z, color) in [(1.04, 32.7, BRASS), (0.68, 32.79, 0x781528)] {
+        k.add(
+            Cuboid::new(size, size, 0.11).into(),
+            [x, 10., z],
+            Quat::from_rotation_z(TAU / 8.),
+            color,
+        );
+    }
+    k.block([x, 9.9, 32.9], [0.12, 3.75, 0.09], BRASS);
+
+    // Wall lantern with a hot core and a dark iron cage.
+    let x = s * 6.15;
+    k.block([x, 3.3, 32.86], [0.28, 0.28, 1.1], RECESS);
+    lit.block([x, 4., 33.17], [0.72, 1.18, 0.72], 0xffcf73);
+    for y in [3.35, 4.63] {
+        k.block([x, y, 33.17], [1., 0.19, 1.], RECESS);
+        k.block([x, y + 0.1, 33.17], [0.94, 0.07, 0.94], BRASS);
+    }
+    for t in [-1., 1.] {
+        k.block([x + t * 0.34, 4., 33.54], [0.09, 1.25, 0.11], RECESS);
+    }
+    k.add(
+        Cone::new(0.65, 0.73).mesh().resolution(8).build(),
+        [x, 5.08, 33.17],
+        Quat::IDENTITY,
+        BRASS,
+    );
+}
+
 // Stone voussoirs follow two circular arcs meeting in a point over the doors.
 fn portal(k: &mut Kit, lit: &mut Kit) {
     k.block([0., 10., 27.], [20., 22., 8.], SLATE);
@@ -93,29 +203,37 @@ fn portal(k: &mut Kit, lit: &mut Kit) {
             for y in [1.1, 5.9] {
                 k.block([x, y, 31.56], [0.12, 0.12, 0.09], BRASS);
             }
-            let height = 5.9 - (i as f32 - 1.) * 0.82;
-            lit.block(
-                [side * (i as f32 - 0.5) * 0.61, 8. + height * 0.5, 31.41],
-                [0.26, height, 0.18],
-                LIGHT,
+        }
+        gate_wings(k, lit, side);
+        for i in 0..3 {
+            let x = side * (2.14 + 0.52 * i as f32);
+            let h = 3.4 - 0.75 * i as f32;
+            lit.block([x, 8.1 + h / 2., 31.32], [0.28, h, 0.12], LIGHT);
+        }
+        for y in [1.54, 5.46] {
+            k.add(
+                Cuboid::new(2.9, 0.14, 0.14).into(),
+                [side * 2.42, y, 31.51],
+                Quat::from_rotation_z(side * if y < 3. { -0.38 } else { 0.38 }),
+                BRASS,
             );
         }
         k.block([side * 0.12, 3.82, 31.5], [0.09, 7.62, 0.16], BRASS);
         for j in 0..3 {
             let r = 4.1 + j as f32 * 0.68;
-            let c = [BRASS, BASALT, EDGE][j];
+            let c = [BRASS, RECESS, EDGE][j];
             k.block([side * r, 3.95, 31.6], [0.64, 8., 0.68], c);
             for i in 0..11 {
                 let a = (i as f32 + 0.5) * 0.1;
                 k.add(
-                    Cuboid::new(0.66, (r + 3.6) * 0.1, 0.68).into(),
+                    Cuboid::new(0.66, (r + 3.6) * 0.098, 0.68).into(),
                     [
                         side * ((r + 3.6) * a.cos() - 3.6),
                         7.9 + (r + 3.6) * a.sin(),
                         31.6,
                     ],
                     Quat::from_rotation_z(side * a),
-                    c,
+                    if j == 2 && i % 2 == 0 { SLATE } else { c },
                 );
             }
         }
@@ -126,7 +244,13 @@ fn portal(k: &mut Kit, lit: &mut Kit) {
                 if i % 2 == 0 { BASALT } else { SLATE },
             );
         }
-        lit.block([side * 6.42, 3.9, 32.02], [0.36, 1.8, 0.38], LIGHT);
+    }
+    rose(k, lit, 10.32, 31.37, 1.8);
+    for i in -5..=5 {
+        k.block([i as f32 * 1.72, 21.72, 30.7], [1.05, 1.48, 1.15], SLATE);
+    }
+    for y in [19.5, 20.7] {
+        k.block([0., y, 31.3], [20.5, 0.34, 1.15], EDGE);
     }
     // The same split sun as the cloak clasp, repeated in the gate and clerestory.
     for (y, z, r) in [(4., 31.67, 1.37), (36., 14.42, 7.2)] {

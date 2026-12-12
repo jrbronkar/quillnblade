@@ -1264,6 +1264,12 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
         for ix in 0..nx {
             let x = axis(ix, 128, x_max, 76, 1.);
             let y = ValleyWorld::terrain_height(x, z, world.seed);
+            // Excavate under the west stair and cell block, inside the foundations.
+            let y = if (-44.0..=-12.0).contains(&x) && (z - ValleyWorld::CITADEL_Z).abs() < 16. {
+                y - 7.
+            } else {
+                y
+            };
             positions.push([x, y, z]);
 
             let eps = 1.15;

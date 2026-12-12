@@ -31,7 +31,14 @@ fn spire(k: &mut Kit, x: f32, z: f32, base: f32, r: f32, h: f32) {
     drum(k, [x, base + h, z], 0.28, 4., BRASS);
 }
 fn tower(k: &mut Kit, lit: &mut Kit, x: f32, z: f32, r: f32, h: f32, needle: f32) {
-    drum(k, [x, h * 0.5 - 2., z], r, h + 4., SLATE);
+    let base = if r == 12. {
+        40.
+    } else if r == 7.6 || r == 5.6 {
+        16.
+    } else {
+        -4.
+    };
+    drum(k, [x, (h + base) * 0.5, z], r, h - base, SLATE);
     for y in [h * 0.45, h - 11., h - 2.] {
         drum(k, [x, y, z], r + 0.55, 1.5, BASALT);
         drum(k, [x, y + 0.82, z], r + 0.6, 0.3, EDGE);
@@ -41,8 +48,8 @@ fn tower(k: &mut Kit, lit: &mut Kit, x: f32, z: f32, r: f32, h: f32, needle: f32
         let at = |d: f32, y| [x + d * a.sin(), y, z + d * a.cos()];
         let rot = Quat::from_rotation_y(a);
         k.add(
-            Cuboid::new(0.8, h + 2., 1.).into(),
-            at(r, h * 0.5),
+            Cuboid::new(0.8, h - base, 1.).into(),
+            at(r, (h + base) * 0.5),
             rot,
             BASALT,
         );
@@ -54,6 +61,9 @@ fn tower(k: &mut Kit, lit: &mut Kit, x: f32, z: f32, r: f32, h: f32, needle: f32
         let b = a + TAU / 24.;
         let window = |d: f32, y| [x + d * b.sin(), y, z + d * b.cos()];
         for (row, y) in [h - 6.5, h * 0.62, h * 0.33].into_iter().enumerate() {
+            if y < base {
+                continue;
+            }
             k.add(
                 Cuboid::new(r * 0.27, 6., 0.36).into(),
                 window(r * 0.97, y),
@@ -185,24 +195,19 @@ fn gate_wings(k: &mut Kit, lit: &mut Kit, s: f32) {
 
 // Stone voussoirs follow two circular arcs meeting in a point over the doors.
 fn portal(k: &mut Kit, lit: &mut Kit) {
-    k.block([0., 10., 27.], [20., 22., 8.], SLATE);
-    k.block([0., 5., 31.1], [9., 10., 0.3], RECESS);
+    k.block([0., 14.5, 27.], [20., 13., 8.], SLATE);
     for side in [-1., 1.] {
+        k.block([side * 6.9, 3.5, 27.], [6.2, 9., 8.], SLATE);
+        // Oak leaves folded back against the passage.
         for i in 0..6 {
             k.block(
-                [side * (0.31 + i as f32 * 0.63), 3.9, 31.31],
-                [0.6, 7.8, 0.13],
+                [side * 3.72, 3.9, 30.65 - i as f32 * 0.63],
+                [0.15, 7.8, 0.6],
                 0x512f36,
             );
         }
         for y in [1.1, 5.9, 7.6] {
-            k.block([side * 1.97, y, 31.43], [3.78, 0.21, 0.16], RECESS);
-        }
-        for i in 1..=5 {
-            let x = side * (0.25 + i as f32 * 0.65);
-            for y in [1.1, 5.9] {
-                k.block([x, y, 31.56], [0.12, 0.12, 0.09], BRASS);
-            }
+            k.block([side * 3.58, y, 29.1], [0.16, 0.21, 3.78], BRASS);
         }
         gate_wings(k, lit, side);
         for i in 0..3 {
@@ -210,15 +215,6 @@ fn portal(k: &mut Kit, lit: &mut Kit) {
             let h = 3.4 - 0.75 * i as f32;
             lit.block([x, 8.1 + h / 2., 31.32], [0.28, h, 0.12], LIGHT);
         }
-        for y in [1.54, 5.46] {
-            k.add(
-                Cuboid::new(2.9, 0.14, 0.14).into(),
-                [side * 2.42, y, 31.51],
-                Quat::from_rotation_z(side * if y < 3. { -0.38 } else { 0.38 }),
-                BRASS,
-            );
-        }
-        k.block([side * 0.12, 3.82, 31.5], [0.09, 7.62, 0.16], BRASS);
         for j in 0..3 {
             let r = 4.1 + j as f32 * 0.68;
             let c = [BRASS, RECESS, EDGE][j];
@@ -255,7 +251,7 @@ fn portal(k: &mut Kit, lit: &mut Kit) {
     // The same split sun as the cloak clasp, repeated in the gate and clerestory.
     // The clerestory sun sits high on the tall keep, clear of the gatehouse roof
     // when seen from the forecourt below.
-    for (y, z, r) in [(4., 31.67, 1.37), (46., 14.42, 7.2)] {
+    for (y, z, r) in [(46., 14.42, 7.2)] {
         lit.add(
             Cylinder::new(r, 0.22).mesh().resolution(32).build(),
             [0., y, z],
@@ -306,13 +302,24 @@ pub fn spawn(
     let mut stone = Kit::default();
     let mut lit = Kit::default();
     let k = &mut stone;
-    k.block([0., 7., 0.], [72., 22., 52.], BASALT);
+    for side in [-1., 1.] {
+        for end in [-1., 1.] {
+            k.block([side * 24., 5., end * 19.], [24., 26., 14.], BASALT);
+        }
+        k.block([side * 19., 12., 0.], [14., 12., 24.], BASALT);
+        k.block([side * 7.9, 7., 24.], [8.2, 22., 4.], BASALT);
+        k.block([side * 14.25, 29., 0.], [4.5, 39., 28.], SLATE);
+        k.block([0., 17., side * 18.], [24., 2., 8.], BASALT);
+        k.block([0., 32., side * 13.5], [24., 32., 1.], SLATE);
+    }
+    k.block([0., 7., -24.], [24., 22., 4.], BASALT);
+    k.block([0., 13., 24.], [8., 10., 4.], BASALT);
     for i in -12..=12 {
         k.block([i as f32 * 2.9, 19., 25.], [1.8, 2.5, 2.], SLATE);
     }
     // The keep rises from the base block (top at 18) to the eaves.
     let eaves = 18. + 31. * TALL;
-    k.block([0., (9.5 + eaves) / 2., 0.], [33., eaves - 9.5, 28.], SLATE);
+    k.block([0., (40. + eaves) / 2., 0.], [33., eaves - 40., 28.], SLATE);
     for i in 0..13 {
         k.block(
             [0., eaves + i as f32, 0.],
@@ -322,12 +329,11 @@ pub fn spawn(
     }
     for s in [-1., 1.] {
         // Terraced outer wards flank the chapel, breaking the outline of the crag.
-        let ward = 25.5 + 7.;
-        k.block(
-            [s * 41., (ward - 1.5) / 2., -3.],
-            [24., ward + 1.5, 29.],
-            BASALT,
-        );
+        let ward = 32.5;
+        k.block([s * 39.5, 24.5, -3.], [27., 16., 30.], BASALT);
+        k.block([s * 47.5, 4., -3.], [11., 25., 30.], BASALT);
+        k.block([s * 39., 4., -15.], [6., 25., 6.], BASALT);
+        k.block([s * 39., 4., 13.], [6., 25., 2.], BASALT);
         for i in 0..6 {
             k.block(
                 [s * (33. + 3.8 * i as f32), ward + 0.5, 10.],
@@ -374,6 +380,24 @@ pub fn spawn(
     }
     tower(k, &mut lit, -4., -11., 12., 108. * TALL, 42. * NEEDLE);
     portal(k, &mut lit);
+    let mut floor = Kit::default();
+    hall::build(&mut floor, k, &mut lit);
+    for (x, y, z, color, power) in [
+        (0., 7., -18., 0xff985c, 950000.),
+        (0., 10., 0., 0x739cff, 2100000.),
+        (34., 6., -8., 0xffb45a, 980000.),
+        (-32., -2., 0., 0x6dabbc, 145000.),
+    ] {
+        commands.spawn((
+            PointLight {
+                color: Color::srgb_u8((color >> 16) as u8, (color >> 8) as u8, color as u8),
+                intensity: power,
+                range: 18.,
+                ..default()
+            },
+            Transform::from_translation(pos + Vec3::new(x, y, z)),
+        ));
+    }
     let masonry = materials.add(StandardMaterial {
         fog_enabled: false,
         perceptual_roughness: 0.95,
@@ -384,8 +408,21 @@ pub fn spawn(
         fog_enabled: false,
         ..default()
     });
+    commands.spawn((
+        Mesh3d(meshes.add(floor.finish())),
+        MeshMaterial3d(masonry.clone()),
+        Transform::from_translation(pos),
+    ));
+    let mut flecks = Kit::default();
+    hall::light_and_bloom(&mut flecks);
+    commands.spawn((
+        Mesh3d(meshes.add(flecks.finish())),
+        MeshMaterial3d(glass.clone()),
+        Transform::from_translation(pos),
+    ));
     for (kit, material) in [(stone, masonry), (lit, glass)] {
         commands.spawn((
+            Shell,
             Mesh3d(meshes.add(kit.finish())),
             MeshMaterial3d(material),
             Transform::from_translation(pos),
@@ -454,3 +491,7 @@ pub fn milestones(
         })),
     ));
 }
+
+#[derive(Component)]
+pub(crate) struct Shell;
+pub(crate) mod hall;

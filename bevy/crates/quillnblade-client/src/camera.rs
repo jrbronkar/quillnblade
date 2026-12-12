@@ -306,7 +306,12 @@ fn update_player_movement(
         rig.is_moving = false;
     }
 
-    rig.pos.y = ValleyWorld::terrain_height(rig.pos.x, rig.pos.z, world.seed);
+    rig.pos.y = if rig.pos.z < ValleyWorld::CITADEL_FORECOURT_Z {
+        ValleyWorld::CITADEL_PLATEAU_Y
+            + crate::citadel::hall::level(rig.pos.x, rig.pos.z - ValleyWorld::CITADEL_Z)
+    } else {
+        ValleyWorld::terrain_height(rig.pos.x, rig.pos.z, world.seed)
+    };
 
     // 5. Evaluate reactive creeping corner ink-darkness (anomalies + Sentinel windup dread)
     let reading = world.darkness_pressure_at(rig.pos.x, rig.pos.z);
@@ -355,6 +360,7 @@ fn update_local_traveler(
 /// zero cast shadows, clean rich pixel colors) and dark massive-scale first-person 3D (`t = 1.0`).
 pub(crate) fn update_camera_dive_and_atmosphere(
     rig: Res<PlayerRig>,
+    mut shell: Query<&mut Visibility, With<crate::citadel::Shell>>,
     mut ambient: ResMut<AmbientLight>,
     mut cam_q: Query<
         (
@@ -373,6 +379,14 @@ pub(crate) fn update_camera_dive_and_atmosphere(
     let s = rig.eased_dive();
 
     let (view, fov) = rig.view();
+    let inside = rig.pos.z < ValleyWorld::CITADEL_FORECOURT_Z;
+    for mut visibility in &mut shell {
+        *visibility = if inside && rig.dive_t < 0.94 {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
+    }
     if let Ok((mut tf, mut proj, mut camera, mut fog)) = cam_q.single_mut() {
         *tf = view;
         if let Projection::Perspective(persp) = proj.as_mut() {

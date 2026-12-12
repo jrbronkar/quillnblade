@@ -303,7 +303,12 @@ fn animate_viewmodel_and_torch(
     };
 
     if let Ok(mut light) = torch_light_q.single_mut() {
-        light.intensity = 95_000.0 * raise_smooth * flicker * (1.0 + torch_thrust * 1.4);
+        let indoors = rig.pos.z < quillnblade_core::ValleyWorld::CITADEL_FORECOURT_Z;
+        light.range = if indoors { 9. } else { 28. };
+        light.intensity = if indoors { 490_000. } else { 95_000. }
+            * raise_smooth
+            * flicker
+            * (1.0 + torch_thrust * 1.4);
     }
 
     for (flame, mut tf) in &mut flame_q {

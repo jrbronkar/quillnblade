@@ -5,6 +5,43 @@ use crate::world::{
     TownPropPlacement, ValleyWorld,
 };
 
+// The gate extends the valley beyond the forecourt. Coordinates include player clearance.
+fn in_playable_area(x: f32, z: f32) -> bool {
+    if z >= ValleyWorld::CITADEL_FORECOURT_Z {
+        return true;
+    }
+    let z = z - ValleyWorld::CITADEL_Z;
+    let west = x < 0.;
+    let x = x.abs();
+    if x >= 11.1 {
+        if x <= 26.5 {
+            return (z.abs() - 5.).abs() < 1.9;
+        }
+        if x >= 41.4 || z.abs() >= 11.4 {
+            return false;
+        }
+        if west {
+            return !(x > 35.4
+                && ([-6., 0., 6.].iter().any(|b| (z - b).abs() < 0.6)
+                    || (x < 36.6 && (z.abs() - 3.).abs() > 0.95 && (z.abs() - 9.).abs() > 0.95)));
+        }
+        return !((x - 34.).abs() < 2.7 && z < -8.1
+            || ((x - 34.).abs() > 1.65
+                && (x - 34.).abs() < 5.8
+                && [-3., 0., 3., 6.].iter().any(|b| (z - b).abs() < 0.8)));
+    }
+    if z > 21.4 {
+        return x <= 3.1;
+    }
+    x < 11.1
+        && z > -21.2
+        && !(x < 2.6 && z < -16.8)
+        && [-16., -8., 0., 8., 16.]
+            .iter()
+            .all(|b| (x - 6.).hypot(z - b) > 1.65)
+        && !(x > 8.35 && x < 10.95 && (z.abs() - 12.).abs() < 2.1)
+}
+
 /// Horizontal collision radius of the player in world units.
 pub const PLAYER_RADIUS: f32 = 0.45;
 
@@ -268,7 +305,11 @@ impl ValleyWorld {
     pub fn clamp_to_bounds(&self, x: f32, z: f32) -> [f32; 2] {
         [
             x.clamp(-self.half_width + 12.0, self.half_width - 12.0),
-            z.clamp(self.z_min, self.z_max),
+            if in_playable_area(x, z) {
+                z.min(self.z_max)
+            } else {
+                self.z_min
+            },
         ]
     }
 
@@ -290,6 +331,12 @@ impl ValleyWorld {
             }
             for collider in extra {
                 (px, pz) = collider.resolve(px, pz, radius);
+            }
+            // A rampart can push against a room wall. Keep the valid starting
+            // point instead of clamping the player all the way to the gate.
+            if pos[1] < self.z_min && in_playable_area(pos[0], pos[1]) && !in_playable_area(px, pz)
+            {
+                return pos;
             }
             [px, pz] = self.clamp_to_bounds(px, pz);
         }
@@ -322,11 +369,14 @@ impl ValleyWorld {
         let step_dx = dx / steps as f32;
         let step_dz = dz / steps as f32;
         for _ in 0..steps {
-            cur = self.resolve_collision_with_extra(
-                [cur[0] + step_dx, cur[1] + step_dz],
-                radius,
-                extra,
-            );
+            let mut next = [cur[0] + step_dx, cur[1] + step_dz];
+            if !in_playable_area(next[0], cur[1]) {
+                next[0] = cur[0];
+            }
+            if !in_playable_area(next[0], next[1]) {
+                next[1] = cur[1].min(self.z_min);
+            }
+            cur = self.resolve_collision_with_extra(next, radius, extra);
         }
         cur
     }
@@ -341,6 +391,21 @@ impl ValleyWorld {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rampart_against_hall_wall_does_not_eject_player() {
+        let world = ValleyWorld::generate(ValleyWorld::DEFAULT_SEED);
+        let p = [10.9, ValleyWorld::CITADEL_Z];
+        let rampart = Collider::Circle {
+            x: 10.,
+            z: p[1],
+            radius: 1.,
+        };
+        assert_eq!(
+            world.resolve_collision_with_extra(p, PLAYER_RADIUS, &[rampart]),
+            p
+        );
+    }
 
     #[test]
     fn spawn_and_road_are_collision_free() {

@@ -2,23 +2,25 @@ use bevy::asset::RenderAssetUsages;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use quillnblade_core::{Scope, SentinelPhase};
+use quillnblade_core::{MAX_INK_CHARGES, Scope, SentinelPhase};
 
 use crate::camera::PlayerRig;
 use crate::combat::state::CombatState;
+use crate::pixel_art::OCHRE;
 
-// Gothic dark-fantasy / Elden-inspired palette matching Oakhaven & the Colossal Citadel
-const GOLD_BRIGHT: Color = Color::srgb(0.86, 0.72, 0.40);
-const GOLD_HAIRLINE: Color = Color::srgba(0.74, 0.61, 0.34, 0.78);
-const GOLD_FAINT: Color = Color::srgba(0.72, 0.60, 0.34, 0.42);
-const IRON_TROUGH: Color = Color::srgba(0.05, 0.05, 0.07, 0.78);
-const IRON_SLOT: Color = Color::srgba(0.05, 0.05, 0.07, 0.72);
-const PARCHMENT: Color = Color::srgb(0.93, 0.89, 0.78);
-const PARCHMENT_SOFT: Color = Color::srgba(0.86, 0.82, 0.72, 0.86);
-const CRIMSON_HP: Color = Color::srgb(0.68, 0.16, 0.15);
-const INK_AZURE: Color = Color::srgb(0.20, 0.52, 0.68);
-const STAMINA_MOSS: Color = Color::srgb(0.36, 0.56, 0.25);
-const INK_GLOW: Color = Color::srgb(0.38, 0.88, 0.86);
+// Quill & Blade illustrated storybook palette (shared with Oakhaven traveler, well & Citadel)
+const PARCHMENT: Color = Color::srgb(0.93, 0.88, 0.75);
+const PARCHMENT_MUTED: Color = Color::srgba(0.84, 0.79, 0.67, 0.84);
+const OCHRE_TRIM: Color = Color::srgb_u8(OCHRE[0], OCHRE[1], OCHRE[2]);
+const OCHRE_HAIRLINE: Color = Color::srgba(0.82, 0.64, 0.30, 0.72);
+const OCHRE_FAINT: Color = Color::srgba(0.76, 0.60, 0.32, 0.38);
+const SLATE_INK: Color = Color::srgba(0.07, 0.08, 0.11, 0.78);
+const SLATE_SLOT: Color = Color::srgba(0.07, 0.08, 0.11, 0.70);
+const WAX_CRIMSON: Color = Color::srgb(0.72, 0.18, 0.19);
+const WELL_TEAL: Color = Color::srgb_u8(47, 161, 157);
+const WELL_TEAL_BRIGHT: Color = Color::srgb(0.32, 0.86, 0.82);
+const WELL_TEAL_EMPTY: Color = Color::srgba(0.10, 0.16, 0.18, 0.72);
+const HEARTH_OCHRE: Color = Color::srgb(0.84, 0.64, 0.28);
 
 #[derive(Component)]
 pub struct BossHudRoot;
@@ -27,19 +29,13 @@ pub struct BossHudRoot;
 pub struct BossHpFill;
 
 #[derive(Component)]
-pub struct BossStatusText;
-
-#[derive(Component)]
 pub struct CompassHudRoot;
-
-#[derive(Component)]
-pub struct CompassText;
 
 #[derive(Component)]
 pub struct PlayerHpFill;
 
 #[derive(Component)]
-pub struct PlayerInkFill;
+pub struct InkPip(pub u32);
 
 #[derive(Component)]
 pub struct PlayerStaminaFill;
@@ -48,130 +44,188 @@ pub struct PlayerStaminaFill;
 pub struct ConcentrationBadge;
 
 #[derive(Component)]
-pub struct InkCountText;
+pub struct ToolSlotIcon;
 
-#[derive(Component)]
-pub struct ScopeLabelText;
-
-#[derive(Component)]
-pub struct SwapKeyText;
-
-#[derive(Component)]
-pub struct CombatBannerText;
-
-#[derive(Component)]
-pub struct QuickKeysText;
-
-/// Procedurally paints a crisp 48x48 ornate golden compass-rose medallion (top-left crest).
-fn build_medallion_image() -> Image {
-    let size = 48usize;
-    let mut data = vec![0u8; size * size * 4];
-    let c = (size as f32 - 1.0) * 0.5;
-
-    for y in 0..size {
-        for x in 0..size {
-            let dx = x as f32 - c;
-            let dy = y as f32 - c;
-            let r = dx.hypot(dy);
-            let ax = dx.abs();
-            let ay = dy.abs();
-            let diag = (ax - ay).abs() * 0.7071;
-
-            let mut col = [0u8, 0, 0, 0];
-
-            // Dark circular medallion plate
-            if r <= 20.0 {
-                col = [14, 15, 20, 225];
-            }
-            // Inner & outer antique-gold filigree rings
-            if (r - 19.5).abs() <= 1.25 || (r - 15.2).abs() <= 0.9 || (r - 6.5).abs() <= 0.9 {
-                col = [212, 178, 98, 255];
-            }
-            // Primary 4-point compass star (N/S/E/W)
-            let on_cardinal = (ax < (23.0 - ay) * 0.22 && ay <= 22.8)
-                || (ay < (23.0 - ax) * 0.22 && ax <= 22.8);
-            if on_cardinal {
-                col = [232, 202, 122, 255];
-            }
-            // Secondary 4-point diagonal rays
-            let on_diag = diag < (18.5 - r) * 0.24 && r <= 18.2 && r >= 4.0;
-            if on_diag && col[3] < 250 {
-                col = [176, 142, 74, 240];
-            }
-            // Central jewel core
-            if r <= 3.6 {
-                col = [96, 212, 208, 255];
-            }
-            if r <= 1.6 {
-                col = [245, 236, 198, 255];
-            }
-
-            let idx = (y * size + x) * 4;
-            data[idx..idx + 4].copy_from_slice(&col);
-        }
-    }
-
-    let mut img = Image::new(
-        Extent3d {
-            width: size as u32,
-            height: size as u32,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        data,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
-    );
-    img.sampler = ImageSampler::linear();
-    img
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub enum HudLabel {
+    BossStatus,
+    Compass,
+    InkCount,
+    ScopeLabel,
+    SwapKey,
+    Banner,
+    QuickKeys,
 }
 
-/// Procedurally paints a warm glowing dark-fantasy torch/cinder vial icon for the bottom-left slot.
-fn build_torch_icon_image() -> Image {
-    let size = 40usize;
-    let mut data = vec![0u8; size * size * 4];
-    let cx = (size as f32 - 1.0) * 0.5;
+#[derive(Resource)]
+pub struct HudIcons {
+    quill_inkwell: Handle<Image>,
+    blade_torch: Handle<Image>,
+}
 
-    for y in 0..size {
-        for x in 0..size {
-            let dx = x as f32 - cx;
-            let yf = y as f32;
-            let mut col = [0u8, 0, 0, 0];
+/// Crisp nearest-neighbor 24x24 pixel-art seal: crossed steel blade & ochre-teal quill.
+fn build_quill_blade_seal() -> Image {
+    const N: usize = 24;
+    let mut px = vec![[0u8; 4]; N * N];
+    let mut set = |x: i32, y: i32, col: [u8; 4]| {
+        if (0..N as i32).contains(&x) && (0..N as i32).contains(&y) {
+            px[y as usize * N + x as usize] = col;
+        }
+    };
 
-            // Soft warm ember glow behind the flame
-            let glow_d = dx.hypot(yf - 14.0);
-            if glow_d < 16.0 {
-                let a = ((1.0 - glow_d / 16.0).powf(2.0) * 115.0) as u8;
-                col = [235, 122, 32, a];
-            }
+    let slate = [20, 23, 31, 235];
+    let rim_dark = [110, 84, 42, 255];
+    let rim_gold = [214, 174, 92, 255];
+    let steel = [196, 206, 222, 255];
+    let steel_hi = [238, 244, 252, 255];
+    let brass = [208, 162, 74, 255];
+    let teal = [64, 198, 192, 255];
+    let parchment = [242, 232, 204, 255];
 
-            // Wooden torch handle (bottom)
-            if yf >= 21.0 && yf <= 35.0 && dx.abs() <= 2.3 {
-                col = [96, 62, 36, 255];
+    // Octagonal storybook seal backing
+    for y in 0..N as i32 {
+        for x in 0..N as i32 {
+            let dx = (x - 11).abs().max((x - 12).abs());
+            let dy = (y - 11).abs().max((y - 12).abs());
+            let m = dx + dy;
+            if dx <= 10 && dy <= 10 && m <= 15 {
+                set(x, y, slate);
             }
-            // Brass brazier collar & cup
-            if yf >= 18.0 && yf <= 22.5 && dx.abs() <= 5.5 - (yf - 18.0) * 0.6 {
-                col = [204, 166, 86, 255];
+            if (dx == 10 && dy <= 5) || (dy == 10 && dx <= 5) || (m == 15 && dx <= 10 && dy <= 10) {
+                set(x, y, rim_gold);
+            } else if (dx == 9 && dy <= 5)
+                || (dy == 9 && dx <= 5)
+                || (m == 14 && dx <= 9 && dy <= 9)
+            {
+                set(x, y, rim_dark);
             }
-            // Outer orange flame teardrop
-            let fy = (19.0 - yf) / 14.5;
-            if fy >= 0.0 && fy <= 1.0 {
-                let half_w = (1.0 - fy).powf(0.65) * 6.4 * (fy * 3.2).min(1.0);
-                if dx.abs() <= half_w {
-                    col = [245, 130, 30, 255];
-                }
-                // Inner bright golden core
-                let core_w = (1.0 - fy).powf(0.8) * 3.4 * (fy * 3.5).min(1.0);
-                if dx.abs() <= core_w && fy < 0.78 {
-                    col = [255, 232, 138, 255];
-                }
-            }
-
-            let idx = (y * size + x) * 4;
-            data[idx..idx + 4].copy_from_slice(&col);
         }
     }
 
+    // Steel blade diagonal (bottom-left -> top-right)
+    for i in 0..13 {
+        let x = 5 + i;
+        let y = 18 - i;
+        set(x, y, steel);
+        set(x + 1, y, steel_hi);
+    }
+    // Crossguard & pommel
+    for (x, y) in [(6, 15), (7, 16), (8, 17), (9, 18), (5, 18), (6, 19)] {
+        set(x, y, brass);
+    }
+
+    // Feather quill diagonal (top-left -> bottom-right)
+    for i in 0..12 {
+        let x = 6 + i;
+        let y = 6 + i;
+        set(x, y, parchment);
+        if i < 8 {
+            set(x + 1, y, teal);
+            set(x, y + 1, teal);
+        }
+    }
+    // Ink drop at quill nib
+    set(18, 18, teal);
+    set(18, 17, teal);
+
+    pixel_image(N, px)
+}
+
+/// Crisp nearest-neighbor 20x20 pixel-art Oakhaven Teal Inkwell (shown in 2D Quill View).
+fn build_inkwell_icon() -> Image {
+    const N: usize = 20;
+    let mut px = vec![[0u8; 4]; N * N];
+    let mut set = |x: i32, y: i32, col: [u8; 4]| {
+        if (0..N as i32).contains(&x) && (0..N as i32).contains(&y) {
+            px[y as usize * N + x as usize] = col;
+        }
+    };
+
+    let bottle = [30, 38, 50, 255];
+    let glass_hi = [120, 146, 168, 255];
+    let teal = [58, 196, 190, 255];
+    let teal_hi = [152, 238, 230, 255];
+    let brass = [212, 170, 86, 255];
+    let feather = [242, 232, 202, 255];
+
+    // Bottle body
+    for y in 9..=16 {
+        let half = if y == 9 || y == 16 { 4 } else { 5 };
+        for x in (10 - half)..=(9 + half) {
+            set(x, y, bottle);
+        }
+    }
+    // Glowing teal ink inside bottle
+    for y in 11..=15 {
+        for x in 6..=13 {
+            set(x, y, teal);
+        }
+    }
+    set(7, 11, teal_hi);
+    set(8, 11, teal_hi);
+    set(6, 10, glass_hi);
+    // Brass neck
+    for x in 7..=12 {
+        set(x, 8, brass);
+        set(x, 7, brass);
+    }
+    // Quill feather tucked into the inkwell
+    for i in 0..6 {
+        set(10 + i, 6 - i, feather);
+        set(11 + i, 6 - i, teal);
+    }
+
+    pixel_image(N, px)
+}
+
+/// Crisp nearest-neighbor 20x20 pixel-art Iron Torch (shown in 3D Blade View).
+fn build_torch_icon() -> Image {
+    const N: usize = 20;
+    let mut px = vec![[0u8; 4]; N * N];
+    let mut set = |x: i32, y: i32, col: [u8; 4]| {
+        if (0..N as i32).contains(&x) && (0..N as i32).contains(&y) {
+            px[y as usize * N + x as usize] = col;
+        }
+    };
+
+    let wood = [112, 74, 42, 255];
+    let iron = [68, 74, 86, 255];
+    let brass = [212, 170, 86, 255];
+    let orange = [244, 128, 34, 255];
+    let gold = [255, 224, 118, 255];
+
+    // Handle
+    for y in 11..=17 {
+        set(9, y, wood);
+        set(10, y, wood);
+    }
+    // Iron brazier cup & brass rim
+    for x in 7..=12 {
+        set(x, 9, brass);
+    }
+    for x in 8..=11 {
+        set(x, 10, iron);
+    }
+    // Crisp pixel flame
+    for (y, half) in [(8, 3), (7, 3), (6, 2), (5, 2), (4, 1), (3, 1), (2, 0)] {
+        for x in (9 - half)..=(10 + half) {
+            set(x, y, orange);
+        }
+    }
+    for (y, half) in [(8, 1), (7, 1), (6, 1), (5, 0)] {
+        for x in (9 - half)..=(10 + half) {
+            set(x, y, gold);
+        }
+    }
+
+    pixel_image(N, px)
+}
+
+fn pixel_image(size: usize, pixels: Vec<[u8; 4]>) -> Image {
+    let mut data = Vec::with_capacity(size * size * 4);
+    for c in pixels {
+        data.extend_from_slice(&c);
+    }
     let mut img = Image::new(
         Extent3d {
             width: size as u32,
@@ -183,19 +237,24 @@ fn build_torch_icon_image() -> Image {
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::default(),
     );
-    img.sampler = ImageSampler::linear();
+    img.sampler = ImageSampler::nearest();
     img
 }
 
 pub fn setup_combat_hud(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
-    let medallion_handle = images.add(build_medallion_image());
-    let torch_icon_handle = images.add(build_torch_icon_image());
+    let seal_handle = images.add(build_quill_blade_seal());
+    let quill_inkwell = images.add(build_inkwell_icon());
+    let blade_torch = images.add(build_torch_icon());
+    commands.insert_resource(HudIcons {
+        quill_inkwell: quill_inkwell.clone(),
+        blade_torch,
+    });
 
-    // 1. TOP-LEFT: Ornate Gold Medallion + 3 Razor-Thin Stepped Horizontal Bars (HP / Ink / Stamina)
+    // 1. TOP-LEFT: Pixel-art Quill & Blade Seal + Stepped Storybook Bars (HP, 4 Ink Wells, Stamina)
     commands
         .spawn(Node {
             position_type: PositionType::Absolute,
-            left: Val::Px(20.0),
+            left: Val::Px(18.0),
             top: Val::Px(16.0),
             flex_direction: FlexDirection::Column,
             row_gap: Val::Px(5.0),
@@ -206,38 +265,37 @@ pub fn setup_combat_hud(mut commands: Commands, mut images: ResMut<Assets<Image>
                 .spawn(Node {
                     flex_direction: FlexDirection::Row,
                     align_items: AlignItems::Center,
-                    column_gap: Val::Px(4.0),
+                    column_gap: Val::Px(6.0),
                     ..default()
                 })
                 .with_children(|row| {
-                    // Ornate golden compass-rose crest medallion
+                    // Crisp nearest-neighbor Quill & Blade octagonal seal
                     row.spawn((
                         Node {
-                            width: Val::Px(46.0),
-                            height: Val::Px(46.0),
+                            width: Val::Px(44.0),
+                            height: Val::Px(44.0),
                             ..default()
                         },
-                        ImageNode::new(medallion_handle),
+                        ImageNode::new(seal_handle),
                     ));
 
-                    // 3 stepped hairline bars extending right from the medallion (no enclosing box!)
+                    // Stepped minimal bars floating over the scene (zero box clutter)
                     row.spawn(Node {
                         flex_direction: FlexDirection::Column,
                         row_gap: Val::Px(5.0),
-                        margin: UiRect::left(Val::Px(-4.0)),
                         ..default()
                     })
                     .with_children(|bars| {
-                        // HP bar (longest, crimson)
+                        // Row A: Wax-seal crimson HP bar
                         bars.spawn((
                             Node {
-                                width: Val::Px(214.0),
+                                width: Val::Px(196.0),
                                 height: Val::Px(8.0),
                                 border: UiRect::all(Val::Px(1.0)),
                                 ..default()
                             },
-                            BorderColor::all(GOLD_HAIRLINE),
-                            BackgroundColor(IRON_TROUGH),
+                            BorderColor::all(OCHRE_HAIRLINE),
+                            BackgroundColor(SLATE_INK),
                         ))
                         .with_children(|b| {
                             b.spawn((
@@ -246,44 +304,43 @@ pub fn setup_combat_hud(mut commands: Commands, mut images: ResMut<Assets<Image>
                                     height: Val::Percent(100.0),
                                     ..default()
                                 },
-                                BackgroundColor(CRIMSON_HP),
+                                BackgroundColor(WAX_CRIMSON),
                                 PlayerHpFill,
                             ));
                         });
 
-                        // Ink bar (medium, deep azure-teal)
-                        bars.spawn((
-                            Node {
-                                width: Val::Px(148.0),
-                                height: Val::Px(6.5),
-                                border: UiRect::all(Val::Px(1.0)),
-                                ..default()
-                            },
-                            BorderColor::all(GOLD_HAIRLINE),
-                            BackgroundColor(IRON_TROUGH),
-                        ))
-                        .with_children(|b| {
-                            b.spawn((
-                                Node {
-                                    width: Val::Percent(100.0),
-                                    height: Val::Percent(100.0),
-                                    ..default()
-                                },
-                                BackgroundColor(INK_AZURE),
-                                PlayerInkFill,
-                            ));
+                        // Row B: 4 discrete Oakhaven-teal Ink Charges (reads your exact D&D spell slots!)
+                        bars.spawn(Node {
+                            flex_direction: FlexDirection::Row,
+                            column_gap: Val::Px(4.0),
+                            ..default()
+                        })
+                        .with_children(|ink_row| {
+                            for i in 0..MAX_INK_CHARGES {
+                                ink_row.spawn((
+                                    Node {
+                                        width: Val::Px(32.0),
+                                        height: Val::Px(6.0),
+                                        border: UiRect::all(Val::Px(1.0)),
+                                        ..default()
+                                    },
+                                    BorderColor::all(OCHRE_HAIRLINE),
+                                    BackgroundColor(WELL_TEAL),
+                                    InkPip(i),
+                                ));
+                            }
                         });
 
-                        // Stamina bar (medium-long, earthy emerald)
+                        // Row C: Traveler ochre Stamina bar
                         bars.spawn((
                             Node {
-                                width: Val::Px(176.0),
-                                height: Val::Px(6.5),
+                                width: Val::Px(164.0),
+                                height: Val::Px(6.0),
                                 border: UiRect::all(Val::Px(1.0)),
                                 ..default()
                             },
-                            BorderColor::all(GOLD_HAIRLINE),
-                            BackgroundColor(IRON_TROUGH),
+                            BorderColor::all(OCHRE_FAINT),
+                            BackgroundColor(SLATE_INK),
                         ))
                         .with_children(|b| {
                             b.spawn((
@@ -292,14 +349,14 @@ pub fn setup_combat_hud(mut commands: Commands, mut images: ResMut<Assets<Image>
                                     height: Val::Percent(100.0),
                                     ..default()
                                 },
-                                BackgroundColor(STAMINA_MOSS),
+                                BackgroundColor(HEARTH_OCHRE),
                                 PlayerStaminaFill,
                             ));
                         });
                     });
                 });
 
-            // Subtle Concentration indicator (hidden unless holding Shadow Pin)
+            // Subtle Concentration marginalia tag (only visible while holding Shadow Pin)
             corner.spawn((
                 Node {
                     margin: UiRect::left(Val::Px(50.0)),
@@ -310,20 +367,20 @@ pub fn setup_combat_hud(mut commands: Commands, mut images: ResMut<Assets<Image>
                     font_size: 11.0,
                     ..default()
                 },
-                TextColor(INK_GLOW),
+                TextColor(WELL_TEAL_BRIGHT),
                 Visibility::Hidden,
                 ConcentrationBadge,
             ));
         });
 
-    // 2. TOP-CENTER (Exploration): Whisper-thin Elden-style horizontal golden compass line (no box!)
+    // 2. TOP-CENTER (Exploration): Storybook folio marginalia compass (whisper-thin ochre rule)
     commands
         .spawn((
             Node {
                 position_type: PositionType::Absolute,
                 top: Val::Px(14.0),
-                left: Val::Percent(32.0),
-                width: Val::Percent(36.0),
+                left: Val::Percent(34.0),
+                width: Val::Percent(32.0),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
                 row_gap: Val::Px(3.0),
@@ -333,26 +390,25 @@ pub fn setup_combat_hud(mut commands: Commands, mut images: ResMut<Assets<Image>
         ))
         .with_children(|compass| {
             compass.spawn((
-                Text::new("W       ·       N       ·       E"),
+                Text::new("W     ·     N     ·     E"),
                 TextFont {
                     font_size: 12.0,
                     ..default()
                 },
-                TextColor(PARCHMENT_SOFT),
-                CompassText,
+                TextColor(PARCHMENT_MUTED),
+                HudLabel::Compass,
             ));
-            // Whisper-thin antique-gold hairline
             compass.spawn((
                 Node {
                     width: Val::Percent(100.0),
                     height: Val::Px(1.0),
                     ..default()
                 },
-                BackgroundColor(GOLD_FAINT),
+                BackgroundColor(OCHRE_FAINT),
             ));
         });
 
-    // 3. TOP-CENTER (Boss Fight): Souls/Elden-style Ornate Boss Bar
+    // 3. TOP-CENTER (Boss Fight): Illuminated chapter-heading Boss Bar
     commands
         .spawn((
             Node {
@@ -370,13 +426,13 @@ pub fn setup_combat_hud(mut commands: Commands, mut images: ResMut<Assets<Image>
         ))
         .with_children(|boss| {
             boss.spawn((
-                Text::new("HOLLOW SENTINEL"),
+                Text::new("— HOLLOW SENTINEL —"),
                 TextFont {
                     font_size: 15.0,
                     ..default()
                 },
                 TextColor(PARCHMENT),
-                BossStatusText,
+                HudLabel::BossStatus,
             ));
             boss.spawn((
                 Node {
@@ -386,8 +442,8 @@ pub fn setup_combat_hud(mut commands: Commands, mut images: ResMut<Assets<Image>
                     padding: UiRect::all(Val::Px(1.0)),
                     ..default()
                 },
-                BorderColor::all(GOLD_BRIGHT),
-                BackgroundColor(IRON_TROUGH),
+                BorderColor::all(OCHRE_TRIM),
+                BackgroundColor(SLATE_INK),
             ))
             .with_children(|bar| {
                 bar.spawn((
@@ -396,13 +452,13 @@ pub fn setup_combat_hud(mut commands: Commands, mut images: ResMut<Assets<Image>
                         height: Val::Percent(100.0),
                         ..default()
                     },
-                    BackgroundColor(CRIMSON_HP),
+                    BackgroundColor(WAX_CRIMSON),
                     BossHpFill,
                 ));
             });
         });
 
-    // 4. UPPER-CENTER: Floating parchment-gold combat toast (no background box)
+    // 4. UPPER-CENTER: Floating parchment combat callout (no box)
     commands.spawn((
         Node {
             position_type: PositionType::Absolute,
@@ -416,90 +472,74 @@ pub fn setup_combat_hud(mut commands: Commands, mut images: ResMut<Assets<Image>
             font_size: 15.0,
             ..default()
         },
-        TextColor(GOLD_BRIGHT),
+        TextColor(PARCHMENT),
         TextLayout::new_with_justify(Justify::Center),
-        CombatBannerText,
+        HudLabel::Banner,
     ));
 
-    // 5. BOTTOM-LEFT: Gold-framed Torch / Ink Crest Slot (inspired by Vesper Flask slot)
+    // 5. BOTTOM-LEFT: Woodcut-framed Scope Stamp (swaps between Inkwell in 2D & Torch in 3D!)
     commands
         .spawn(Node {
             position_type: PositionType::Absolute,
-            left: Val::Px(24.0),
-            bottom: Val::Px(22.0),
+            left: Val::Px(22.0),
+            bottom: Val::Px(20.0),
             flex_direction: FlexDirection::Row,
             align_items: AlignItems::End,
             column_gap: Val::Px(10.0),
             ..default()
         })
         .with_children(|slot_row| {
-            // Double-gold framed square icon box
             slot_row
                 .spawn((
                     Node {
-                        width: Val::Px(52.0),
-                        height: Val::Px(52.0),
+                        width: Val::Px(48.0),
+                        height: Val::Px(48.0),
                         border: UiRect::all(Val::Px(1.5)),
                         padding: UiRect::all(Val::Px(3.0)),
                         justify_content: JustifyContent::Center,
                         align_items: AlignItems::Center,
                         ..default()
                     },
-                    BorderColor::all(GOLD_HAIRLINE),
-                    BackgroundColor(IRON_SLOT),
+                    BorderColor::all(OCHRE_HAIRLINE),
+                    BackgroundColor(SLATE_SLOT),
                 ))
                 .with_children(|outer| {
-                    outer
-                        .spawn((
-                            Node {
-                                width: Val::Percent(100.0),
-                                height: Val::Percent(100.0),
-                                border: UiRect::all(Val::Px(1.0)),
-                                justify_content: JustifyContent::Center,
-                                align_items: AlignItems::Center,
-                                ..default()
-                            },
-                            BorderColor::all(GOLD_FAINT),
-                        ))
-                        .with_children(|inner| {
-                            inner.spawn((
-                                Node {
-                                    width: Val::Px(36.0),
-                                    height: Val::Px(36.0),
-                                    ..default()
-                                },
-                                ImageNode::new(torch_icon_handle),
-                            ));
-                        });
+                    outer.spawn((
+                        Node {
+                            width: Val::Px(36.0),
+                            height: Val::Px(36.0),
+                            ..default()
+                        },
+                        ImageNode::new(quill_inkwell),
+                        ToolSlotIcon,
+                    ));
 
-                    // Ink charge count in bottom-right corner of the slot
+                    // Remaining Ink charges tucked cleanly in the corner
                     outer.spawn((
                         Node {
                             position_type: PositionType::Absolute,
                             right: Val::Px(4.0),
-                            bottom: Val::Px(2.0),
+                            bottom: Val::Px(1.0),
                             ..default()
                         },
                         Text::new("4"),
                         TextFont {
-                            font_size: 13.0,
+                            font_size: 12.0,
                             ..default()
                         },
                         TextColor(PARCHMENT),
-                        InkCountText,
+                        HudLabel::InkCount,
                     ));
                 });
 
-            // Minimal key-cap + label beside the square crest
             slot_row
                 .spawn(Node {
                     flex_direction: FlexDirection::Column,
                     row_gap: Val::Px(5.0),
-                    margin: UiRect::bottom(Val::Px(3.0)),
+                    margin: UiRect::bottom(Val::Px(2.0)),
                     ..default()
                 })
                 .with_children(|meta| {
-                    // Row A: [1] Torch Flame
                     meta.spawn(Node {
                         flex_direction: FlexDirection::Row,
                         align_items: AlignItems::Center,
@@ -513,8 +553,8 @@ pub fn setup_combat_hud(mut commands: Commands, mut images: ResMut<Assets<Image>
                                 border: UiRect::all(Val::Px(1.0)),
                                 ..default()
                             },
-                            BorderColor::all(GOLD_FAINT),
-                            BackgroundColor(IRON_SLOT),
+                            BorderColor::all(OCHRE_FAINT),
+                            BackgroundColor(SLATE_SLOT),
                         ))
                         .with_children(|k| {
                             k.spawn((
@@ -527,16 +567,15 @@ pub fn setup_combat_hud(mut commands: Commands, mut images: ResMut<Assets<Image>
                             ));
                         });
                         r.spawn((
-                            Text::new("Torch Flame"),
+                            Text::new("Torch"),
                             TextFont {
                                 font_size: 13.0,
                                 ..default()
                             },
-                            TextColor(PARCHMENT_SOFT),
+                            TextColor(PARCHMENT_MUTED),
                         ));
                     });
 
-                    // Row B: [TAB] Quill / Blade View
                     meta.spawn(Node {
                         flex_direction: FlexDirection::Row,
                         align_items: AlignItems::Center,
@@ -550,8 +589,8 @@ pub fn setup_combat_hud(mut commands: Commands, mut images: ResMut<Assets<Image>
                                 border: UiRect::all(Val::Px(1.0)),
                                 ..default()
                             },
-                            BorderColor::all(GOLD_FAINT),
-                            BackgroundColor(IRON_SLOT),
+                            BorderColor::all(OCHRE_FAINT),
+                            BackgroundColor(SLATE_SLOT),
                         ))
                         .with_children(|k| {
                             k.spawn((
@@ -560,8 +599,8 @@ pub fn setup_combat_hud(mut commands: Commands, mut images: ResMut<Assets<Image>
                                     font_size: 10.0,
                                     ..default()
                                 },
-                                TextColor(GOLD_BRIGHT),
-                                SwapKeyText,
+                                TextColor(OCHRE_TRIM),
+                                HudLabel::SwapKey,
                             ));
                         });
                         r.spawn((
@@ -570,19 +609,19 @@ pub fn setup_combat_hud(mut commands: Commands, mut images: ResMut<Assets<Image>
                                 font_size: 12.0,
                                 ..default()
                             },
-                            TextColor(INK_GLOW),
-                            ScopeLabelText,
+                            TextColor(WELL_TEAL_BRIGHT),
+                            HudLabel::ScopeLabel,
                         ));
                     });
                 });
         });
 
-    // 6. BOTTOM-RIGHT: Ultra-minimal gothic hairline strip for quick actions (no heavy box!)
+    // 6. BOTTOM-RIGHT: Minimal storybook footnote above a single ochre hairline
     commands
         .spawn(Node {
             position_type: PositionType::Absolute,
-            right: Val::Px(24.0),
-            bottom: Val::Px(22.0),
+            right: Val::Px(22.0),
+            bottom: Val::Px(20.0),
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::End,
             row_gap: Val::Px(4.0),
@@ -595,16 +634,16 @@ pub fn setup_combat_hud(mut commands: Commands, mut images: ResMut<Assets<Image>
                     font_size: 12.0,
                     ..default()
                 },
-                TextColor(PARCHMENT_SOFT),
-                QuickKeysText,
+                TextColor(PARCHMENT_MUTED),
+                HudLabel::QuickKeys,
             ));
             br.spawn((
                 Node {
-                    width: Val::Px(250.0),
+                    width: Val::Px(240.0),
                     height: Val::Px(1.0),
                     ..default()
                 },
-                BackgroundColor(GOLD_FAINT),
+                BackgroundColor(OCHRE_FAINT),
             ));
         });
 }
@@ -612,14 +651,14 @@ pub fn setup_combat_hud(mut commands: Commands, mut images: ResMut<Assets<Image>
 fn compass_label(yaw: f32) -> String {
     let deg = ((-yaw.to_degrees()).rem_euclid(360.0) / 45.0).round() as usize % 8;
     match deg {
-        0 => "NW       ·       N       ·       NE",
-        1 => "N       ·       NE       ·       E",
-        2 => "NE       ·       E       ·       SE",
-        3 => "E       ·       SE       ·       S",
-        4 => "SE       ·       S       ·       SW",
-        5 => "S       ·       SW       ·       W",
-        6 => "SW       ·       W       ·       NW",
-        _ => "W       ·       NW       ·       N",
+        0 => "NW     ·     N     ·     NE",
+        1 => "N     ·     NE     ·     E",
+        2 => "NE     ·     E     ·     SE",
+        3 => "E     ·     SE     ·     S",
+        4 => "SE     ·     S     ·     SW",
+        5 => "S     ·     SW     ·     W",
+        6 => "SW     ·     W     ·     NW",
+        _ => "W     ·     NW     ·     N",
     }
     .to_string()
 }
@@ -628,6 +667,7 @@ fn compass_label(yaw: f32) -> String {
 pub fn update_combat_hud(
     rig: Res<PlayerRig>,
     combat: Res<CombatState>,
+    icons: Res<HudIcons>,
     mut boss_root_q: Query<
         &mut Visibility,
         (
@@ -657,7 +697,6 @@ pub fn update_combat_hud(
         (
             With<BossHpFill>,
             Without<PlayerHpFill>,
-            Without<PlayerInkFill>,
             Without<PlayerStaminaFill>,
         ),
     >,
@@ -666,16 +705,6 @@ pub fn update_combat_hud(
         (
             With<PlayerHpFill>,
             Without<BossHpFill>,
-            Without<PlayerInkFill>,
-            Without<PlayerStaminaFill>,
-        ),
-    >,
-    mut ink_fill_q: Query<
-        &mut Node,
-        (
-            With<PlayerInkFill>,
-            Without<BossHpFill>,
-            Without<PlayerHpFill>,
             Without<PlayerStaminaFill>,
         ),
     >,
@@ -685,93 +714,11 @@ pub fn update_combat_hud(
             With<PlayerStaminaFill>,
             Without<BossHpFill>,
             Without<PlayerHpFill>,
-            Without<PlayerInkFill>,
         ),
     >,
-    mut boss_text_q: Query<
-        &mut Text,
-        (
-            With<BossStatusText>,
-            Without<CompassText>,
-            Without<InkCountText>,
-            Without<ScopeLabelText>,
-            Without<SwapKeyText>,
-            Without<CombatBannerText>,
-            Without<QuickKeysText>,
-        ),
-    >,
-    mut compass_text_q: Query<
-        &mut Text,
-        (
-            With<CompassText>,
-            Without<BossStatusText>,
-            Without<InkCountText>,
-            Without<ScopeLabelText>,
-            Without<SwapKeyText>,
-            Without<CombatBannerText>,
-            Without<QuickKeysText>,
-        ),
-    >,
-    mut ink_count_q: Query<
-        &mut Text,
-        (
-            With<InkCountText>,
-            Without<BossStatusText>,
-            Without<CompassText>,
-            Without<ScopeLabelText>,
-            Without<SwapKeyText>,
-            Without<CombatBannerText>,
-            Without<QuickKeysText>,
-        ),
-    >,
-    mut scope_label_q: Query<
-        (&mut Text, &mut TextColor),
-        (
-            With<ScopeLabelText>,
-            Without<BossStatusText>,
-            Without<CompassText>,
-            Without<InkCountText>,
-            Without<SwapKeyText>,
-            Without<CombatBannerText>,
-            Without<QuickKeysText>,
-        ),
-    >,
-    mut swap_key_q: Query<
-        &mut Text,
-        (
-            With<SwapKeyText>,
-            Without<BossStatusText>,
-            Without<CompassText>,
-            Without<InkCountText>,
-            Without<ScopeLabelText>,
-            Without<CombatBannerText>,
-            Without<QuickKeysText>,
-        ),
-    >,
-    mut banner_text_q: Query<
-        &mut Text,
-        (
-            With<CombatBannerText>,
-            Without<BossStatusText>,
-            Without<CompassText>,
-            Without<InkCountText>,
-            Without<ScopeLabelText>,
-            Without<SwapKeyText>,
-            Without<QuickKeysText>,
-        ),
-    >,
-    mut quick_keys_q: Query<
-        &mut Text,
-        (
-            With<QuickKeysText>,
-            Without<BossStatusText>,
-            Without<CompassText>,
-            Without<InkCountText>,
-            Without<ScopeLabelText>,
-            Without<SwapKeyText>,
-            Without<CombatBannerText>,
-        ),
-    >,
+    mut ink_pips_q: Query<(&InkPip, &mut BackgroundColor, &mut BorderColor)>,
+    mut tool_icon_q: Query<&mut ImageNode, With<ToolSlotIcon>>,
+    mut labels_q: Query<(&HudLabel, &mut Text, &mut TextColor)>,
 ) {
     if let Ok(mut vis) = boss_root_q.single_mut() {
         *vis = if combat.in_arena {
@@ -795,90 +742,102 @@ pub fn update_combat_hud(
         };
     }
 
-    if let Ok(mut text) = compass_text_q.single_mut() {
-        let heading = compass_label(rig.yaw);
-        if text.0 != heading {
-            text.0 = heading;
-        }
-    }
-
-    // Smooth stepped hairline bars (HP, Ink, Stamina)
     if let Ok(mut fill) = hp_fill_q.single_mut() {
         let pct = (combat.resources.hp / combat.resources.max_hp).clamp(0.0, 1.0) * 100.0;
         fill.width = Val::Percent(pct);
-    }
-    if let Ok(mut fill) = ink_fill_q.single_mut() {
-        let ink_val = (combat.resources.ink as f32 + combat.resources.ink_progress)
-            / (combat.resources.max_ink as f32);
-        fill.width = Val::Percent(ink_val.clamp(0.0, 1.0) * 100.0);
     }
     if let Ok(mut fill) = stam_fill_q.single_mut() {
         let pct = (combat.resources.stamina / combat.resources.max_stamina).clamp(0.0, 1.0) * 100.0;
         fill.width = Val::Percent(pct);
     }
-
-    if let Ok(mut text) = ink_count_q.single_mut() {
-        let s = combat.resources.ink.to_string();
-        if text.0 != s {
-            text.0 = s;
-        }
-    }
-
     if let Ok(mut fill) = boss_fill_q.single_mut() {
         let pct = (combat.sentinel.hp / combat.sentinel.max_hp).clamp(0.0, 1.0) * 100.0;
         fill.width = Val::Percent(pct);
     }
 
-    if let Ok(mut text) = boss_text_q.single_mut() {
-        let status = if !combat.sentinel.is_alive() {
-            "HOLLOW SENTINEL  ·  VANQUISHED   [R] Reset"
-        } else if combat.sentinel.phase == SentinelPhase::Staggered {
-            "HOLLOW SENTINEL  ·  STAGGERED"
-        } else if combat.sentinel.ley_line_intact() {
-            "HOLLOW SENTINEL  ·  LEY-HEAL ACTIVE"
+    for (InkPip(idx), mut bg, mut border) in &mut ink_pips_q {
+        if *idx < combat.resources.ink {
+            *bg = BackgroundColor(WELL_TEAL);
+            *border = BorderColor::all(OCHRE_HAIRLINE);
         } else {
-            "HOLLOW SENTINEL  ·  LEY-LINE SEVERED"
-        };
-        if text.0 != status {
-            text.0 = status.to_string();
+            *bg = BackgroundColor(WELL_TEAL_EMPTY);
+            *border = BorderColor::all(OCHRE_FAINT);
         }
     }
 
-    if let Ok((mut text, mut color)) = scope_label_q.single_mut() {
-        let (label, col) = match rig.target_scope {
-            Scope::Quill => ("Quill View", INK_GLOW),
-            Scope::Blade => ("Blade View", GOLD_BRIGHT),
+    // Swap bottom-left woodcut icon between Inkwell (Quill View) and Iron Torch (Blade View)
+    if let Ok(mut img) = tool_icon_q.single_mut() {
+        let desired = match rig.target_scope {
+            Scope::Quill => &icons.quill_inkwell,
+            Scope::Blade => &icons.blade_torch,
         };
-        if text.0 != label {
-            text.0 = label.to_string();
-        }
-        *color = TextColor(col);
-    }
-
-    if let Ok(mut text) = swap_key_q.single_mut() {
-        let swap = if combat.resources.swap_cooldown > 0.05 {
-            format!("{:.1}s", combat.resources.swap_cooldown)
-        } else {
-            "TAB".to_string()
-        };
-        if text.0 != swap {
-            text.0 = swap;
+        if &img.image != desired {
+            img.image = desired.clone();
         }
     }
 
-    if let Ok(mut banner) = banner_text_q.single_mut() {
-        if banner.0 != combat.status_banner {
-            banner.0 = combat.status_banner.clone();
-        }
-    }
-
-    if let Ok(mut keys) = quick_keys_q.single_mut() {
-        let msg = match rig.target_scope {
-            Scope::Quill => "LMB Draw  ·  RMB Cleave  ·  F Talk  ·  5 Citadel",
-            Scope::Blade => "LMB Blade  ·  RMB Parry  ·  F Talk  ·  5 Citadel",
-        };
-        if keys.0 != msg {
-            keys.0 = msg.to_string();
+    for (label, mut text, mut color) in &mut labels_q {
+        match label {
+            HudLabel::Compass => {
+                let heading = compass_label(rig.yaw);
+                if text.0 != heading {
+                    text.0 = heading;
+                }
+            }
+            HudLabel::InkCount => {
+                let s = combat.resources.ink.to_string();
+                if text.0 != s {
+                    text.0 = s;
+                }
+            }
+            HudLabel::BossStatus => {
+                let status = if !combat.sentinel.is_alive() {
+                    "— HOLLOW SENTINEL · VANQUISHED   [R] Reset —"
+                } else if combat.sentinel.phase == SentinelPhase::Staggered {
+                    "— HOLLOW SENTINEL · STAGGERED —"
+                } else if combat.sentinel.ley_line_intact() {
+                    "— HOLLOW SENTINEL · LEY-HEAL ACTIVE —"
+                } else {
+                    "— HOLLOW SENTINEL · LEY-LINE SEVERED —"
+                };
+                if text.0 != status {
+                    text.0 = status.to_string();
+                }
+            }
+            HudLabel::ScopeLabel => {
+                let (name, col) = match rig.target_scope {
+                    Scope::Quill => ("Quill View", WELL_TEAL_BRIGHT),
+                    Scope::Blade => ("Blade View", OCHRE_TRIM),
+                };
+                if text.0 != name {
+                    text.0 = name.to_string();
+                }
+                *color = TextColor(col);
+            }
+            HudLabel::SwapKey => {
+                let swap = if combat.resources.swap_cooldown > 0.05 {
+                    format!("{:.1}s", combat.resources.swap_cooldown)
+                } else {
+                    "TAB".to_string()
+                };
+                if text.0 != swap {
+                    text.0 = swap;
+                }
+            }
+            HudLabel::Banner => {
+                if text.0 != combat.status_banner {
+                    text.0 = combat.status_banner.clone();
+                }
+            }
+            HudLabel::QuickKeys => {
+                let msg = match rig.target_scope {
+                    Scope::Quill => "LMB Draw  ·  RMB Cleave  ·  F Talk  ·  5 Citadel",
+                    Scope::Blade => "LMB Blade  ·  RMB Parry  ·  F Talk  ·  5 Citadel",
+                };
+                if text.0 != msg {
+                    text.0 = msg.to_string();
+                }
+            }
         }
     }
 }

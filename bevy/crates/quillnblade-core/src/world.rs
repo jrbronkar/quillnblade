@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::collision::Collider;
 use crate::rng::{SeededRng, fbm_2d};
 use crate::scope::ScopeVisibility;
 
@@ -20,6 +21,16 @@ pub enum LandmarkKind {
     ColossalCitadel,
 }
 
+impl LandmarkKind {
+    pub const WATCHPOST_TOWER_RADIUS: f32 = 3.2;
+    pub const SHRINE_PILLAR_SIZE: f32 = 0.95;
+    pub const SHRINE_INNER_PILLAR_OFFSET_X: f32 = 2.1;
+    pub const SHRINE_OUTER_PILLAR_COUNT: usize = 5;
+    pub const SHRINE_OUTER_RING_RADIUS: f32 = 5.8;
+    pub const SHRINE_OUTER_PHASE: f32 = 0.4;
+    pub const SHRINE_OUTER_SCALE: f32 = 0.75;
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AnchorLandmark {
     pub name: String,
@@ -35,6 +46,22 @@ pub enum CottageStyle {
     ClayRoof,
     SlateRoof,
     Tavern,
+}
+
+impl CottageStyle {
+    /// Ground-floor `[width, wall_height, depth]` in unscaled world units.
+    pub const fn wall_dimensions(self) -> [f32; 3] {
+        match self {
+            Self::Tavern => [6.6, 2.7, 5.2],
+            Self::ClayRoof | Self::SlateRoof => [5.0, 3.1, 4.6],
+        }
+    }
+
+    /// Ground-floor XZ half-extents `[hx, hz]` in unscaled world units.
+    pub const fn footprint_half_extents(self) -> [f32; 2] {
+        let [w, _, d] = self.wall_dimensions();
+        [w * 0.5, d * 0.5]
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,6 +84,16 @@ pub enum TownPropKind {
     Signpost,
 }
 
+impl TownPropKind {
+    pub const WELL_BASIN_RADIUS: f32 = 1.35;
+    pub const NORTHERN_GATE_PILLAR_OFFSET_X: f32 = 3.9;
+    pub const NORTHERN_GATE_PILLAR_SIZE: f32 = 1.8;
+    pub const FENCE_WIDTH: f32 = 4.2;
+    pub const FENCE_HEIGHT: f32 = 1.8;
+    pub const FENCE_HALF_DEPTH: f32 = 0.25;
+    pub const POST_COLLIDER_RADIUS: f32 = 0.25;
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TownPropPlacement {
     pub kind: TownPropKind,
@@ -76,6 +113,12 @@ pub struct PinePlacement {
     pub hue_shift: f32,
 }
 
+impl PinePlacement {
+    pub fn trunk_collider_radius(&self) -> f32 {
+        self.radius * 0.55
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BoulderPlacement {
     pub x: f32,
@@ -83,6 +126,12 @@ pub struct BoulderPlacement {
     pub z: f32,
     pub scale: f32,
     pub yaw: f32,
+}
+
+impl BoulderPlacement {
+    pub fn collider_radius(&self) -> f32 {
+        self.scale * 1.08
+    }
 }
 
 /// 2D-only ground sigils / ley-lines readable only from Quill View.
@@ -150,6 +199,7 @@ pub struct ValleyWorld {
     pub boulders: Vec<BoulderPlacement>,
     pub quill_sigils: Vec<QuillSigil>,
     pub blade_anomalies: Vec<BladeAnomaly>,
+    pub colliders: Vec<Collider>,
 }
 
 impl ValleyWorld {
@@ -760,6 +810,14 @@ impl ValleyWorld {
         let spawn_x = Self::road_center_x(spawn_z, seed);
         let spawn_y = Self::terrain_height(spawn_x, spawn_z, seed);
 
+        let colliders = Collider::build_world_colliders(
+            &cottages,
+            &pines,
+            &boulders,
+            &town_props,
+            &landmarks,
+        );
+
         Self {
             seed,
             half_width,
@@ -776,6 +834,7 @@ impl ValleyWorld {
             boulders,
             quill_sigils,
             blade_anomalies,
+            colliders,
         }
     }
 

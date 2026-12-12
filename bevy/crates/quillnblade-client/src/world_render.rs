@@ -129,9 +129,7 @@ fn spawn_valley_world(
 
     // 4. Reusable pixel-textured architectural meshes (true gabled silhouettes!)
     // Standard cottage: width=5.0, wall_h=3.1, depth=4.6, roof_h=2.5
-    let cot_w = 5.0;
-    let cot_h = 3.1;
-    let cot_d = 4.6;
+    let [cot_w, cot_h, cot_d] = CottageStyle::ClayRoof.wall_dimensions();
     let cot_roof_h = 2.5;
     let cot_front_face = meshes.add(Rectangle::new(cot_w, cot_h));
     let cot_side_face = meshes.add(Rectangle::new(cot_d, cot_h));
@@ -144,8 +142,9 @@ fn spawn_valley_world(
     let cot_chimney = meshes.add(Cuboid::new(0.85, 2.4, 0.85));
 
     // Two-story Tavern: lower(6.6 x 2.7 x 5.2), overhanging upper(7.2 x 2.4 x 5.8), roof_h=2.9
-    let tav_lo_front = meshes.add(Rectangle::new(6.6, 2.7));
-    let tav_lo_side = meshes.add(Rectangle::new(5.2, 2.7));
+    let [tav_w, tav_h, tav_d] = CottageStyle::Tavern.wall_dimensions();
+    let tav_lo_front = meshes.add(Rectangle::new(tav_w, tav_h));
+    let tav_lo_side = meshes.add(Rectangle::new(tav_d, tav_h));
     let tav_hi_front = meshes.add(Rectangle::new(7.2, 2.4));
     let tav_hi_side = meshes.add(Rectangle::new(5.8, 2.4));
     let tav_roof = meshes.add(build_gable_roof_slopes_mesh(8.0, 2.9, 6.5));
@@ -211,10 +210,10 @@ fn spawn_valley_world(
                         tav_lo_side.clone(),
                         art.tavern_lower.clone(),
                         side_mat.clone(),
-                        6.6,
-                        2.7,
-                        5.2,
-                        1.35,
+                        tav_w,
+                        tav_h,
+                        tav_d,
+                        tav_h * 0.5,
                     );
                     // Overhanging upper story
                     spawn_textured_box_walls(
@@ -226,7 +225,7 @@ fn spawn_valley_world(
                         7.2,
                         2.4,
                         5.8,
-                        2.7 + 1.2,
+                        tav_h + 1.2,
                     );
                     // Shingled gabled tavern roof + triangular gable plaster walls
                     p.spawn((
@@ -287,7 +286,10 @@ fn spawn_valley_world(
     let well_roof = meshes.add(build_gable_roof_slopes_mesh(3.1, 1.25, 2.7));
     let well_gables = meshes.add(build_gable_ends_mesh(2.6, 1.25, 2.2));
     let gate_roof = meshes.add(build_gable_roof_slopes_mesh(10.8, 1.35, 2.7));
-    let fence_card_mesh = meshes.add(Rectangle::new(4.2, 1.8));
+    let fence_card_mesh = meshes.add(Rectangle::new(
+        TownPropKind::FENCE_WIDTH,
+        TownPropKind::FENCE_HEIGHT,
+    ));
 
     let lamp = meshes.add(crate::oakhaven::lamplight(false));
     let garden = meshes.add(crate::oakhaven::lamplight(true));
@@ -313,7 +315,7 @@ fn spawn_valley_world(
                         ));
                         // Pixel-textured stone brick well basin
                         p.spawn((
-                            Mesh3d(meshes.add(Cylinder::new(1.35, 1.25))),
+                            Mesh3d(meshes.add(Cylinder::new(TownPropKind::WELL_BASIN_RADIUS, 1.25))),
                             MeshMaterial3d(art.stone_masonry.clone()),
                             Transform::from_xyz(0.0, 0.62, 0.0),
                         ));
@@ -433,9 +435,13 @@ fn spawn_valley_world(
                         },
                     ))
                     .with_children(|p| {
-                        for &gx in &[-3.9, 3.9] {
+                        let gate_pillar = TownPropKind::NORTHERN_GATE_PILLAR_SIZE;
+                        for &gx in &[
+                            -TownPropKind::NORTHERN_GATE_PILLAR_OFFSET_X,
+                            TownPropKind::NORTHERN_GATE_PILLAR_OFFSET_X,
+                        ] {
                             p.spawn((
-                                Mesh3d(meshes.add(Cuboid::new(1.8, 5.4, 1.8))),
+                                Mesh3d(meshes.add(Cuboid::new(gate_pillar, 5.4, gate_pillar))),
                                 MeshMaterial3d(art.stone_masonry.clone()),
                                 Transform::from_xyz(gx, 2.7, 0.0),
                             ));
@@ -833,7 +839,8 @@ fn spawn_wayside_shrine(
     stone_mat: Handle<StandardMaterial>,
     pos: Vec3,
 ) {
-    let pillar = meshes.add(Cuboid::new(0.95, 4.6, 0.95));
+    let pillar_w = LandmarkKind::SHRINE_PILLAR_SIZE;
+    let pillar = meshes.add(Cuboid::new(pillar_w, 4.6, pillar_w));
     let dais = meshes.add(Cylinder::new(4.2, 0.7));
     let lintel = meshes.add(Cuboid::new(5.4, 0.8, 1.25));
 
@@ -857,25 +864,35 @@ fn spawn_wayside_shrine(
             p.spawn((
                 Mesh3d(pillar.clone()),
                 MeshMaterial3d(stone_mat.clone()),
-                Transform::from_xyz(-2.1, 2.6, 0.0),
+                Transform::from_xyz(-LandmarkKind::SHRINE_INNER_PILLAR_OFFSET_X, 2.6, 0.0),
             ));
             p.spawn((
                 Mesh3d(pillar.clone()),
                 MeshMaterial3d(stone_mat.clone()),
-                Transform::from_xyz(2.1, 2.6, 0.0),
+                Transform::from_xyz(LandmarkKind::SHRINE_INNER_PILLAR_OFFSET_X, 2.6, 0.0),
             ));
             p.spawn((
                 Mesh3d(lintel),
                 MeshMaterial3d(stone_mat.clone()),
                 Transform::from_xyz(0.0, 5.1, 0.0),
             ));
-            for i in 0..5 {
-                let a = (i as f32) * std::f32::consts::TAU / 5.0 + 0.4;
+            for i in 0..LandmarkKind::SHRINE_OUTER_PILLAR_COUNT {
+                let a = (i as f32) * std::f32::consts::TAU
+                    / (LandmarkKind::SHRINE_OUTER_PILLAR_COUNT as f32)
+                    + LandmarkKind::SHRINE_OUTER_PHASE;
                 p.spawn((
                     Mesh3d(pillar.clone()),
                     MeshMaterial3d(stone_mat.clone()),
-                    Transform::from_xyz(a.cos() * 5.8, 1.5, a.sin() * 5.8)
-                        .with_scale(Vec3::new(0.75, 0.65, 0.75)),
+                    Transform::from_xyz(
+                        a.cos() * LandmarkKind::SHRINE_OUTER_RING_RADIUS,
+                        1.5,
+                        a.sin() * LandmarkKind::SHRINE_OUTER_RING_RADIUS,
+                    )
+                    .with_scale(Vec3::new(
+                        LandmarkKind::SHRINE_OUTER_SCALE,
+                        0.65,
+                        LandmarkKind::SHRINE_OUTER_SCALE,
+                    )),
                 ));
             }
         });
@@ -901,7 +918,7 @@ fn spawn_watchpost(
         ))
         .with_children(|p| {
             p.spawn((
-                Mesh3d(meshes.add(Cylinder::new(3.2, 11.0))),
+                Mesh3d(meshes.add(Cylinder::new(LandmarkKind::WATCHPOST_TOWER_RADIUS, 11.0))),
                 MeshMaterial3d(stone_mat.clone()),
                 Transform::from_xyz(0.0, 5.5, 0.0),
             ));
@@ -1286,11 +1303,7 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
                 // Contact wash under walls, visible even in flat map lighting.
                 for house in &world.cottages {
                     let local = Vec2::new(x - house.x, z - house.z).abs() / house.scale;
-                    let footprint = if house.style == CottageStyle::Tavern {
-                        Vec2::new(3.4, 2.8)
-                    } else {
-                        Vec2::new(2.5, 2.3)
-                    };
+                    let footprint = Vec2::from_array(house.style.footprint_half_extents());
                     let edge = (local - footprint).max(Vec2::ZERO).length();
                     col *= 0.49 + 0.51 * (edge / 2.3).min(1.);
                 }

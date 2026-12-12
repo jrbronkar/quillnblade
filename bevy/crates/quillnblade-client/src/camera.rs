@@ -2,7 +2,7 @@ use bevy::input::mouse::MouseMotion;
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
-use quillnblade_core::{Scope, ValleyWorld};
+use quillnblade_core::{PLAYER_RADIUS, Scope, ValleyWorld};
 
 use crate::traveler::Traveler;
 
@@ -278,9 +278,16 @@ fn update_player_movement(
             rig.yaw = lerp_angle(rig.yaw, (-mv.x).atan2(-mv.z), (8. * dt).min(1.));
         }
         let move_world = rig.heading() * mv;
-        rig.pos.x = (rig.pos.x + move_world.x * speed * dt)
-            .clamp(-world.half_width + 12.0, world.half_width - 12.0);
-        rig.pos.z = (rig.pos.z + move_world.z * speed * dt).clamp(world.z_min, world.z_max);
+        let next = world.move_with_collision(
+            [rig.pos.x, rig.pos.z],
+            [
+                rig.pos.x + move_world.x * speed * dt,
+                rig.pos.z + move_world.z * speed * dt,
+            ],
+            PLAYER_RADIUS,
+        );
+        rig.pos.x = next[0];
+        rig.pos.z = next[1];
         rig.is_moving = true;
         rig.bob_phase += dt * if sprint { 12.0 } else { 8.5 };
     } else {

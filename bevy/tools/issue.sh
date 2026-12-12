@@ -4,8 +4,8 @@ set -eu
 case "${1:-}" in ''|*[!0-9]*) echo "Usage: sh tools/issue.sh ISSUE_NUMBER" >&2; exit 2;; esac
 issue="$(gh issue view "$1" --json number,title,body,url)"
 branch="issue-$1"
-git fetch origin main
-git switch -c "$branch" origin/main
+git fetch origin master
+git switch -c "$branch" origin/master
 {
     cat <<'PROMPT'
 Implement this issue on the current branch. Read AGENTS.md, inspect the code,

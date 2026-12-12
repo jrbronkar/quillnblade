@@ -153,11 +153,30 @@ class LiveTest(unittest.TestCase):
             instance.current = FIRST
             comparison = {"status": "ahead", "total_commits": 2,
                           "commits": [{"sha": SECOND}, {"sha": THIRD}]}
-            with patch("host.github", side_effect=[{"commit": {"sha": THIRD}}, comparison]):
+            with patch("host.github", side_effect=[{"commit": {"sha": THIRD}}, comparison]) as gh:
                 with patch("host.reviewed", side_effect=[True, False]), patch("host.install") as install:
                     with self.assertRaisesRegex(ValueError, "approved squash PR"):
                         instance.update()
                     install.assert_not_called()
+                self.assertEqual(gh.call_args_list[0].args, ("test/game", "branches/master"))
+
+    def test_host_tracks_master_branch(self):
+        with patch("host.github", return_value=[{"number": 7, "base": {"ref": "main"},
+                                                 "merge_commit_sha": SECOND}]):
+            self.assertFalse(host.reviewed("test/game", SECOND))
+        with patch("host.github", side_effect=[
+            [{"number": 8, "base": {"ref": "master"}, "merge_commit_sha": SECOND}],
+            {"merged_at": "2026-01-01T00:00:00Z", "merge_commit_sha": SECOND,
+             "user": {"login": "alice"}, "head": {"sha": FIRST}},
+            [[{"state": "APPROVED", "commit_id": FIRST, "author_association": "OWNER",
+               "user": {"login": "bob"}}]],
+        ]):
+            self.assertTrue(host.reviewed("test/game", SECOND))
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("host.command", return_value="[]") as run:
+                self.assertIsNone(host.install("test/game", Path(directory), SECOND))
+            argv = run.call_args.args
+            self.assertEqual(argv[argv.index("--branch") + 1], "master")
 
     def test_updates_restart_rollback_and_failed_build(self):
         with tempfile.TemporaryDirectory() as directory:

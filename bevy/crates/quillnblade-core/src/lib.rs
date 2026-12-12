@@ -3,7 +3,7 @@ pub mod rng;
 pub mod scope;
 pub mod world;
 
-pub use collision::PLAYER_RADIUS;
+pub use collision::{Collider, PLAYER_RADIUS};
 pub use scope::{PlayerState, Scope, ScopeVisibility};
 pub use world::{
     AnchorLandmark, AnomalyKind, BladeAnomaly, BoulderPlacement, CottagePlacement, CottageStyle,

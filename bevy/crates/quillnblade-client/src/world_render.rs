@@ -57,6 +57,7 @@ impl Plugin for WorldRenderPlugin {
                 update_scope_visibility,
                 update_depth_extrude_unfold,
                 animate_anomalies,
+                crate::dressing::sway,
                 crate::hearth::drift.after(crate::camera::update_camera_dive_and_atmosphere),
             ),
         );
@@ -99,6 +100,13 @@ fn spawn_valley_world(
         MeshMaterial3d(art.terrain_tiles.clone()),
         ScopeTagged(ScopeVisibility::Shared),
     ));
+    crate::plaza::spawn(
+        &mut commands,
+        &mut meshes,
+        &mut images,
+        &mut materials,
+        world,
+    );
 
     // 3. Side-profile 16-bit hooded Pixel Hero + grounded oval jump shadow!
     let card = commands
@@ -291,6 +299,7 @@ fn spawn_valley_world(
         TownPropKind::FENCE_HEIGHT,
     ));
 
+    let dressing = crate::dressing::Dressing::new(&mut meshes);
     let lamp = meshes.add(crate::oakhaven::lamplight(false));
     let garden = meshes.add(crate::oakhaven::lamplight(true));
     for prop in &world.town_props {
@@ -315,7 +324,9 @@ fn spawn_valley_world(
                         ));
                         // Pixel-textured stone brick well basin
                         p.spawn((
-                            Mesh3d(meshes.add(Cylinder::new(TownPropKind::WELL_BASIN_RADIUS, 1.25))),
+                            Mesh3d(
+                                meshes.add(Cylinder::new(TownPropKind::WELL_BASIN_RADIUS, 1.25)),
+                            ),
                             MeshMaterial3d(art.stone_masonry.clone()),
                             Transform::from_xyz(0.0, 0.62, 0.0),
                         ));
@@ -483,6 +494,33 @@ fn spawn_valley_world(
                             MeshMaterial3d(art.fence_wood.clone()),
                             Transform::from_xyz(0.0, 0.85, 0.0),
                         ));
+                    });
+            }
+            kind @ (TownPropKind::WellBench
+            | TownPropKind::WoodPile
+            | TownPropKind::HerbStall
+            | TownPropKind::HandCart
+            | TownPropKind::Trough
+            | TownPropKind::NoticeBoard
+            | TownPropKind::CrateStack
+            | TownPropKind::LaundryLine
+            | TownPropKind::BakeOven) => {
+                commands
+                    .spawn((
+                        Transform::from_translation(pos),
+                        Visibility::Visible,
+                        DepthExtrudeMorph {
+                            base_scale: Vec3::ONE,
+                            base_yaw: prop.yaw,
+                            flat_z: 0.45,
+                            quill_tilt_x: 0.0,
+                        },
+                    ))
+                    .with_children(|p| {
+                        dressing.spawn(p, kind, &painted);
+                        if kind == TownPropKind::BakeOven {
+                            hearth.chimney(p, Vec3::new(0.42, 2.0, -0.3));
+                        }
                     });
             }
             TownPropKind::Signpost => {
@@ -1240,7 +1278,6 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
             let tile_x = (x * 0.5).round() * 2.0;
             let tile_z = (z * 0.5).round() * 2.0;
             let road_d = ValleyWorld::road_distance(x, z, world.seed);
-            let town_d = ValleyWorld::town_plaza_distance(tile_x, tile_z, world.seed);
             let patch = quillnblade_core::rng::fbm_2d(
                 tile_x * 0.055,
                 tile_z * 0.055,
@@ -1249,18 +1286,7 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
             );
             let slope = 1.0 - n.y.clamp(0.0, 1.0);
 
-            // Clean Stardew/Pokemon emerald meadow palette (two crisp grass tones instead of blurry noise)
-            let grass_bright = Vec3::new(0.15, 0.32, 0.18);
-            let grass_deep = Vec3::new(0.10, 0.21, 0.16);
-            let mut col = if patch > 0.52 {
-                grass_bright
-            } else {
-                grass_deep
-            };
-
-            let forest_t = ((road_d - 20.0) / 36.0).clamp(0.0, 1.0);
-            let forest_col = Vec3::new(0.13, 0.25, 0.15);
-            col = col.lerp(forest_col, forest_t * 0.72);
+            let mut col = Vec3::from_array(crate::plaza::meadow(patch, road_d));
 
             let rock_t =
                 (((y - 34.0) / 38.0).clamp(0.0, 1.0)).max((slope * 2.8 - 0.35).clamp(0.0, 1.0));
@@ -1274,13 +1300,14 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
                 col = col.lerp(Vec3::new(0.46, 0.50, 0.60), frost);
             }
 
-            // Crisp tile-snapped dirt/cobble valley road with clean darker curb edge
-            if road_d < ValleyWorld::ROAD_HALF_WIDTH && z < 134.0 {
-                let curb = if road_d > 3.5 { 0.70 } else { 1.0 };
-                let checker = (((tile_x * 0.5) as i32 + (tile_z * 0.5) as i32) & 1) as f32;
-                let road_col =
-                    Vec3::new(0.62, 0.53, 0.38).lerp(Vec3::new(0.68, 0.59, 0.43), checker) * curb;
-                col = road_col;
+            // Packed-earth valley road: a worn lighter crown between darker
+            // verges that blend into the grass. Oakhaven's painted square
+            // (`plaza.rs`) converges on these same colours at its edge.
+            if z < 134.0 {
+                let road_col = crate::plaza::earth_road(road_d, patch);
+                if let Some((road_col, weight)) = road_col {
+                    col = col.lerp(Vec3::from_array(road_col), weight);
+                }
             }
 
             let apron = ValleyWorld::citadel_forecourt_distance(x, z);
@@ -1292,23 +1319,7 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
                 };
             }
 
-            // Crisp tile-snapped Oakhaven cobblestone square with clean stone border!
-            if town_d < 13.8 {
-                let border = if town_d > 12.2 { 0.78 } else { 1.0 };
-                let checker = (((tile_x * 0.5) as i32 + (tile_z * 0.5) as i32) & 1) as f32;
-                let cobble_col =
-                    Vec3::new(0.43, 0.37, 0.37).lerp(Vec3::new(0.49, 0.44, 0.4), checker) * border;
-                let lane = (1. - road_d / 4.5).clamp(0., 1.);
-                col = cobble_col.lerp(Vec3::new(0.63, 0.49, 0.34), lane * 0.75);
-                // Contact wash under walls, visible even in flat map lighting.
-                for house in &world.cottages {
-                    let local = Vec2::new(x - house.x, z - house.z).abs() / house.scale;
-                    let footprint = Vec2::from_array(house.style.footprint_half_extents());
-                    let edge = (local - footprint).max(Vec2::ZERO).length();
-                    col *= 0.49 + 0.51 * (edge / 2.3).min(1.);
-                }
-            }
-
+            // Oakhaven's square is painted over this by `plaza.rs`.
             colors.push([col.x, col.y, col.z, 1.0]);
         }
     }

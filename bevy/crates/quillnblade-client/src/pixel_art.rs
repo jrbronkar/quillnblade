@@ -755,24 +755,21 @@ fn draw_mossy_boulder_tex() -> PixelCanvas {
     c
 }
 
-/// 32x32 repeating nearest-neighbor 16-bit Stardew/Pokemon ground tile texture (multiplies with biome colors)
-/// with clean 16x16 paver/turf rhythm and subtle grass tufts & pebbles.
+/// 32x32 repeating ground grain that multiplies the terrain colours: sparse
+/// light and dark specks with no joints, so meadows and the earth road read
+/// as ground rather than a paved grid and meet the painted square cleanly.
 fn draw_terrain_pixel_detail() -> PixelCanvas {
     let mut c = PixelCanvas::filled(32, 32, [238, 238, 236, 255]);
+    let mut h: u32 = 0x9e37_79b9;
     for y in 0..32 {
         for x in 0..32 {
-            // Staggered half-course joints
-            if (x + (y / 8 % 2) * 8) % 16 == 0 || y % 8 == 0 {
-                c.set(x, y, [223, 224, 230, 255]);
-                continue;
-            }
-            // Occasional staggered inner stone/grass pixel accents (clean, never noisy!)
-            let tx = x % 16;
-            let ty = y % 16;
-            if (tx == 3 && ty == 4) || (tx == 11 && ty == 10) || (tx == 6 && ty == 13) {
-                c.set(x, y, [252, 252, 246, 255]);
-            } else if (tx == 4 && ty == 5) || (tx == 12 && ty == 11) || (tx == 7 && ty == 13) {
-                c.set(x, y, [200, 204, 208, 255]);
+            h ^= h << 13;
+            h ^= h >> 17;
+            h ^= h << 5;
+            match h % 23 {
+                0 => c.set(x, y, [252, 252, 246, 255]),
+                1 | 2 => c.set(x, y, [214, 216, 218, 255]),
+                _ => {}
             }
         }
     }

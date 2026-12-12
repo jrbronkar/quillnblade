@@ -140,7 +140,7 @@ impl RegionOverlayState {
         } else {
             MOURNVEIL_ENTER_RADIUS
         };
-        if citadel_dist <= mournveil_threshold {
+        if citadel_dist <= mournveil_threshold || z < ValleyWorld::CITADEL_FORECOURT_Z {
             return Some(Region::MournveilCastle);
         }
 

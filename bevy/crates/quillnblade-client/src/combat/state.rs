@@ -81,7 +81,15 @@ impl Default for CombatState {
     fn default() -> Self {
         Self {
             resources: CombatResources::default(),
-            sentinel: SentinelSim::default(),
+            sentinel: if super::SENTINEL_ENABLED {
+                SentinelSim::default()
+            } else {
+                SentinelSim {
+                    hp: 0.,
+                    phase: quillnblade_core::SentinelPhase::Defeated,
+                    ..Default::default()
+                }
+            },
             in_arena: false,
             combat_dread: 0.0,
             drawing: false,
@@ -148,7 +156,7 @@ impl CombatState {
 
     pub fn update_arena_flag(&mut self, player_xz: [f32; 2]) {
         let dist = (player_xz[0] - SENTINEL_SPAWN_XZ[0]).hypot(player_xz[1] - SENTINEL_SPAWN_XZ[1]);
-        self.in_arena = dist <= ENCOUNTER_ARENA_RADIUS;
+        self.in_arena = super::SENTINEL_ENABLED && dist <= ENCOUNTER_ARENA_RADIUS;
     }
 
     pub fn tick_timers(&mut self, dt: f32) {
@@ -169,7 +177,9 @@ impl CombatState {
 
     pub fn reset_encounter(&mut self) {
         self.resources.reset();
-        self.sentinel.reset();
+        if super::SENTINEL_ENABLED {
+            self.sentinel.reset();
+        }
         self.combat_dread = 0.0;
         self.drawing = false;
         self.stroke_points.clear();
@@ -277,6 +287,16 @@ impl CombatState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(feature = "sentinel-encounter"))]
+    #[test]
+    fn forecourt_is_quiet_even_after_reset() {
+        let mut combat = CombatState::default();
+        combat.reset_encounter();
+        combat.update_arena_flag(SENTINEL_SPAWN_XZ);
+        assert!(!combat.in_arena && !combat.sentinel.is_alive());
+        assert!(!combat.sentinel.ley_line_intact());
+    }
 
     #[test]
     fn only_middle_of_roll_evades_and_recovery_locks_actions() {

@@ -329,12 +329,17 @@ fn animate_viewmodel_and_torch(
         0.0
     };
 
+    let indoors = rig.pos.z < quillnblade_core::ValleyWorld::CITADEL_FORECOURT_Z;
     for (mut light, quill) in &mut lights {
         if quill {
             light.intensity = 520_000. * (1. - rig.handoff()) * flicker * (1. + 1.6 * torch_thrust);
             light.range = 8. + 3. * torch_thrust;
         } else {
-            light.intensity = 95_000.0 * raise_smooth * flicker * (1.0 + torch_thrust * 1.4);
+            light.range = if indoors { 9. } else { 28. };
+            light.intensity = if indoors { 490_000. } else { 95_000. }
+                * raise_smooth
+                * flicker
+                * (1.0 + torch_thrust * 1.4);
         }
     }
 

@@ -4,6 +4,7 @@ mod citadel;
 mod combat;
 mod dressing;
 mod hearth;
+mod interiors;
 mod live;
 mod mist;
 mod oakhaven;

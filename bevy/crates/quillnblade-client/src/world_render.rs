@@ -93,7 +93,7 @@ fn spawn_valley_world(
     ));
 
     // 2. Procedural pixel-tiled valley + Oakhaven cobblestone square + northern mountain massif
-    crate::citadel::milestones(&mut commands, &mut meshes, &mut materials, world.seed);
+    crate::citadel::spawn_approach(&mut commands, &mut meshes, &mut materials, world.seed);
     let terrain_mesh = build_terrain_mesh(world);
     commands.spawn((
         Mesh3d(meshes.add(terrain_mesh)),
@@ -158,7 +158,7 @@ fn spawn_valley_world(
     let tav_roof = meshes.add(build_gable_roof_slopes_mesh(8.0, 2.9, 6.5));
     let tav_gable_ends = meshes.add(build_gable_ends_mesh(7.2, 2.9, 5.8));
 
-    // 5. Spawn Oakhaven & Valley Cottages + Tavern using DepthExtrudeMorph!
+    // Keep town doors aligned with their paths and collision in both scopes.
     // Exact same pixel-art facades, shingled gable roofs, and glowing leaded windows in 2D AND 3D!
     let painted = materials.add(StandardMaterial {
         perceptual_roughness: 0.94,
@@ -168,6 +168,10 @@ fn spawn_valley_world(
     let cottage = meshes.add(crate::oakhaven::facade(false, false));
     let apothecary = meshes.add(crate::oakhaven::facade(false, true));
     for c in &world.cottages {
+        if c.is_public() {
+            crate::interiors::spawn(&mut commands, &mut meshes, &mut materials, c);
+            continue;
+        }
         let pos = Vec3::new(c.x, c.y, c.z);
         let base_scale = Vec3::splat(c.scale);
         let is_tavern = c.style == CottageStyle::Tavern;
@@ -175,7 +179,7 @@ fn spawn_valley_world(
         let roof_mat = match c.style {
             CottageStyle::ClayRoof => art.roof_clay.clone(),
             CottageStyle::SlateRoof => art.roof_slate.clone(),
-            CottageStyle::Tavern => art.roof_tavern.clone(),
+            _ => art.roof_tavern.clone(),
         };
         let front_mat = if c.lit_windows {
             art.cottage_front_lit.clone()
@@ -188,106 +192,105 @@ fn spawn_valley_world(
             art.cottage_side_dark.clone()
         };
 
-        commands
-            .spawn((
-                Transform::from_translation(pos).with_scale(Vec3::new(
-                    base_scale.x,
-                    base_scale.y,
-                    base_scale.z * 0.42,
-                )),
-                Visibility::Visible,
-                DepthExtrudeMorph {
-                    base_scale,
-                    base_yaw: c.yaw,
-                    flat_z: 0.42,
-                    quill_tilt_x: 0.0,
-                },
-            ))
-            .with_children(|p| {
-                let trim = match c.style {
-                    CottageStyle::Tavern => &inn,
-                    CottageStyle::ClayRoof => &cottage,
-                    CottageStyle::SlateRoof => &apothecary,
-                };
-                p.spawn((Mesh3d(trim.clone()), MeshMaterial3d(painted.clone())));
-                if is_tavern {
-                    // Lower story (front, back, left, right)
-                    spawn_textured_box_walls(
-                        p,
-                        tav_lo_front.clone(),
-                        tav_lo_side.clone(),
-                        art.tavern_lower.clone(),
-                        side_mat.clone(),
-                        tav_w,
-                        tav_h,
-                        tav_d,
-                        tav_h * 0.5,
-                    );
-                    // Overhanging upper story
-                    spawn_textured_box_walls(
-                        p,
-                        tav_hi_front.clone(),
-                        tav_hi_side.clone(),
-                        art.tavern_upper.clone(),
-                        side_mat.clone(),
-                        7.2,
-                        2.4,
-                        5.8,
-                        tav_h + 1.2,
-                    );
-                    // Shingled gabled tavern roof + triangular gable plaster walls
-                    p.spawn((
-                        Mesh3d(tav_roof.clone()),
-                        MeshMaterial3d(roof_mat),
-                        Transform::from_xyz(0.0, 5.1, 0.0),
-                    ));
-                    p.spawn((
-                        Mesh3d(tav_gable_ends.clone()),
-                        MeshMaterial3d(art.gable_plaster.clone()),
-                        Transform::from_xyz(0.0, 5.1, 0.0),
-                    ));
-                    // Twin stone masonry chimneys
-                    for &cx in &[-2.1, 2.1] {
-                        hearth.chimney(p, Vec3::new(cx, 8., -0.6));
-                        p.spawn((
-                            Mesh3d(cot_chimney.clone()),
-                            MeshMaterial3d(art.stone_masonry.clone()),
-                            Transform::from_xyz(cx, 6.8, -0.6),
-                        ));
-                    }
-                } else {
-                    if c.lit_windows && (c.z - world.town_center[1]).abs() < 17. {
-                        hearth.chimney(p, Vec3::new(1.45, cot_h + 2.7, -0.4));
-                    }
-                    // Standard half-timbered medieval cottage with true gabled shingled roof
-                    spawn_textured_box_walls(
-                        p,
-                        cot_front_face.clone(),
-                        cot_side_face.clone(),
-                        front_mat,
-                        side_mat,
-                        cot_w,
-                        cot_h,
-                        cot_d,
-                        cot_h * 0.5,
-                    );
-                    p.spawn((
-                        Mesh3d(cot_gable_roof.clone()),
-                        MeshMaterial3d(roof_mat),
-                        Transform::from_xyz(0.0, cot_h, 0.0),
-                    ));
-                    p.spawn((
-                        Mesh3d(cot_gable_ends.clone()),
-                        MeshMaterial3d(art.gable_plaster.clone()),
-                        Transform::from_xyz(0.0, cot_h, 0.0),
-                    ));
+        let mut building = commands.spawn((
+            Transform::from_translation(pos)
+                .with_rotation(Quat::from_rotation_y(c.yaw))
+                .with_scale(base_scale),
+            Visibility::Visible,
+        ));
+        if (c.z - world.town_center[1]).abs() > 30. {
+            building.insert(DepthExtrudeMorph {
+                base_scale,
+                base_yaw: c.yaw,
+                flat_z: 0.42,
+                quill_tilt_x: 0.,
+            });
+        }
+        building.with_children(|p| {
+            let trim = match c.style {
+                CottageStyle::ClayRoof => &cottage,
+                CottageStyle::SlateRoof => &apothecary,
+                _ => &inn,
+            };
+            p.spawn((Mesh3d(trim.clone()), MeshMaterial3d(painted.clone())));
+            if is_tavern {
+                // Lower story (front, back, left, right)
+                spawn_textured_box_walls(
+                    p,
+                    tav_lo_front.clone(),
+                    tav_lo_side.clone(),
+                    art.tavern_lower.clone(),
+                    side_mat.clone(),
+                    tav_w,
+                    tav_h,
+                    tav_d,
+                    tav_h * 0.5,
+                );
+                // Overhanging upper story
+                spawn_textured_box_walls(
+                    p,
+                    tav_hi_front.clone(),
+                    tav_hi_side.clone(),
+                    art.tavern_upper.clone(),
+                    side_mat.clone(),
+                    7.2,
+                    2.4,
+                    5.8,
+                    tav_h + 1.2,
+                );
+                // Shingled gabled tavern roof + triangular gable plaster walls
+                p.spawn((
+                    Mesh3d(tav_roof.clone()),
+                    MeshMaterial3d(roof_mat),
+                    Transform::from_xyz(0.0, 5.1, 0.0),
+                ));
+                p.spawn((
+                    Mesh3d(tav_gable_ends.clone()),
+                    MeshMaterial3d(art.gable_plaster.clone()),
+                    Transform::from_xyz(0.0, 5.1, 0.0),
+                ));
+                // Twin stone masonry chimneys
+                for &cx in &[-2.1, 2.1] {
+                    hearth.chimney(p, Vec3::new(cx, 8., -0.6));
                     p.spawn((
                         Mesh3d(cot_chimney.clone()),
                         MeshMaterial3d(art.stone_masonry.clone()),
-                        Transform::from_xyz(1.45, cot_h + 1.5, -0.4),
+                        Transform::from_xyz(cx, 6.8, -0.6),
                     ));
                 }
-            });
+            } else {
+                if c.lit_windows && (c.z - world.town_center[1]).abs() < 17. {
+                    hearth.chimney(p, Vec3::new(1.45, cot_h + 2.7, -0.4));
+                }
+                // Standard half-timbered medieval cottage with true gabled shingled roof
+                spawn_textured_box_walls(
+                    p,
+                    cot_front_face.clone(),
+                    cot_side_face.clone(),
+                    front_mat,
+                    side_mat,
+                    cot_w,
+                    cot_h,
+                    cot_d,
+                    cot_h * 0.5,
+                );
+                p.spawn((
+                    Mesh3d(cot_gable_roof.clone()),
+                    MeshMaterial3d(roof_mat),
+                    Transform::from_xyz(0.0, cot_h, 0.0),
+                ));
+                p.spawn((
+                    Mesh3d(cot_gable_ends.clone()),
+                    MeshMaterial3d(art.gable_plaster.clone()),
+                    Transform::from_xyz(0.0, cot_h, 0.0),
+                ));
+                p.spawn((
+                    Mesh3d(cot_chimney.clone()),
+                    MeshMaterial3d(art.stone_masonry.clone()),
+                    Transform::from_xyz(1.45, cot_h + 1.5, -0.4),
+                ));
+            }
+        });
     }
 
     // 6. Spawn Oakhaven Town Square Props (pixel-textured + DepthExtrudeMorph unfold!)
@@ -1264,7 +1267,12 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
         for ix in 0..nx {
             let x = axis(ix, 128, x_max, 76, 1.);
             let y = ValleyWorld::terrain_height(x, z, world.seed);
-            positions.push([x, y, z]);
+            // Sink the roadbed just under the stair treads. Player movement
+            // follows the original smooth grade to avoid camera chatter.
+            let road_d = ValleyWorld::road_distance(x, z, world.seed);
+            let stair = smoothstep(-87., -92., z) * smoothstep(-191., -186., z);
+            let bed = stair * (1. - smoothstep(3.8, 5.6, road_d));
+            positions.push([x, y - 0.23 * bed, z]);
 
             let eps = 1.15;
             let hl = ValleyWorld::terrain_height(x - eps, z, world.seed);
@@ -1280,7 +1288,6 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
             // Snap biome transitions cleanly onto a 2.0-unit 2D RPG tile grid (crisp Pokemon/Stardew edges!)
             let tile_x = (x * 0.5).round() * 2.0;
             let tile_z = (z * 0.5).round() * 2.0;
-            let road_d = ValleyWorld::road_distance(x, z, world.seed);
             let patch = quillnblade_core::rng::fbm_2d(
                 tile_x * 0.055,
                 tile_z * 0.055,
@@ -1329,7 +1336,8 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
             // (`plaza.rs`) converges on these same colours at its edge.
             let pale = crate::plaza::crest_pale(z);
             if let Some((road_col, weight)) = crate::plaza::earth_road(road_d, patch, pale) {
-                col = col.lerp(Vec3::from_array(road_col), weight);
+                let stone = Vec3::new(0.19, 0.22, 0.27) * (0.8 + patch * 0.35);
+                col = col.lerp(Vec3::from_array(road_col).lerp(stone, stair), weight);
             }
 
             let apron = ValleyWorld::citadel_forecourt_distance(x, z);
@@ -1337,7 +1345,7 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
                 col = if apron > 9. {
                     Vec3::new(0.23, 0.22, 0.27)
                 } else {
-                    Vec3::new(0.49, 0.42, 0.37)
+                    Vec3::new(0.26, 0.29, 0.36)
                 };
             }
 

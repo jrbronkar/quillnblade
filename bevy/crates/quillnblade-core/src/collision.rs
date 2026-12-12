@@ -5,6 +5,90 @@ use crate::world::{
     TownPropPlacement, ValleyWorld,
 };
 
+// The gate extends the valley beyond the forecourt. Coordinates include player clearance.
+fn in_playable_area(x: f32, z: f32) -> bool {
+    if z >= ValleyWorld::CITADEL_FORECOURT_Z {
+        return true;
+    }
+    let court = z - ValleyWorld::CITADEL_Z;
+    if court > 22. {
+        return x.abs() <= 3.1;
+    }
+    if court >= -18. {
+        let x = x.abs();
+        // Reflecting basins and the two rows of arcade piers.
+        return x < 40.8
+            && !((12.0..=25.0).contains(&x) && (court - 2.).abs() < 11.)
+            && !((x - 31.).abs() < 1.6
+                && [-14., -6., 2., 10., 18.]
+                    .iter()
+                    .any(|b| (court - b).abs() < 1.6));
+    }
+    if court >= -53. {
+        return x.abs() < 10.;
+    }
+    let z = (z - ValleyWorld::KEEP_Z) / ValleyWorld::KEEP_SCALE;
+    let x = x / ValleyWorld::KEEP_SCALE;
+    let west = x < 0.;
+    let x = x.abs();
+    if x >= 11.1 {
+        if x <= 26.5 {
+            return (z.abs() - 5.).abs() < 1.9;
+        }
+        if x >= 41.4 || z.abs() >= 11.4 {
+            return false;
+        }
+        if west {
+            return !(x > 35.4
+                && ([-6., 0., 6.].iter().any(|b| (z - b).abs() < 0.6)
+                    || (x < 36.6 && (z.abs() - 3.).abs() > 0.95 && (z.abs() - 9.).abs() > 0.95)));
+        }
+        return !((x - 34.).abs() < 2.7 && z < -8.1
+            || ((x - 34.).abs() > 1.65
+                && (x - 34.).abs() < 5.8
+                && [-3., 0., 3., 6.].iter().any(|b| (z - b).abs() < 0.8)));
+    }
+    if z > 21.4 {
+        return x <= 3.1;
+    }
+    x < 11.1
+        && z > -21.2
+        && !(x < 2.6 && z < -16.8)
+        && [-16., -8., 0., 8., 16.]
+            .iter()
+            .all(|b| (x - 6.).hypot(z - b) > 1.65)
+        && !(x > 8.35 && x < 10.95 && (z.abs() - 12.).abs() < 2.1)
+}
+
+impl CottagePlacement {
+    pub fn is_public(&self) -> bool {
+        matches!(
+            self.style,
+            crate::CottageStyle::Inn | crate::CottageStyle::Church
+        )
+    }
+
+    pub fn local_xz(&self, x: f32, z: f32) -> [f32; 2] {
+        let (s, c) = self.yaw.sin_cos();
+        let (dx, dz) = (x - self.x, z - self.z);
+        [
+            (dx * c - dz * s) / self.scale,
+            (dx * s + dz * c) / self.scale,
+        ]
+    }
+
+    pub fn solid(&self, x: f32, z: f32, hx: f32, hz: f32) -> Collider {
+        let (s, c) = self.yaw.sin_cos();
+        Collider::Box {
+            x: self.x + (x * c + z * s) * self.scale,
+            z: self.z + (z * c - x * s) * self.scale,
+            hx: hx * self.scale,
+            hz: hz * self.scale,
+            yaw: self.yaw,
+        }
+    }
+}
+
 /// Horizontal collision radius of the player in world units.
 pub const PLAYER_RADIUS: f32 = 0.45;
 
@@ -39,6 +123,26 @@ impl Collider {
         );
 
         for c in cottages {
+            if c.is_public() {
+                let [w, d] = c.style.footprint_half_extents();
+                let half = (w - 1.16) * 0.5;
+                colliders.push(c.solid(0., -d, w, 0.13));
+                for s in [-1., 1.] {
+                    colliders.push(c.solid(w * s, 0., 0.13, d));
+                    colliders.push(c.solid((w - half) * s, d, half, 0.13));
+                }
+                if c.style == crate::CottageStyle::Inn {
+                    colliders.push(c.solid(-2.55, 0., 0.08, 2.1));
+                } else {
+                    for side in [-1., 1.] {
+                        for z in [-1.45, 0.55, 2.55] {
+                            colliders.push(c.solid(side * 2.14, z, 1.0, 0.36));
+                        }
+                    }
+                    colliders.push(c.solid(0., -3.72, 1.36, 0.49));
+                }
+                continue;
+            }
             let [hx, hz] = c.style.footprint_half_extents();
             colliders.push(Self::Box {
                 x: c.x,
@@ -268,7 +372,11 @@ impl ValleyWorld {
     pub fn clamp_to_bounds(&self, x: f32, z: f32) -> [f32; 2] {
         [
             x.clamp(-self.half_width + 12.0, self.half_width - 12.0),
-            z.clamp(self.z_min, self.z_max),
+            if in_playable_area(x, z) {
+                z.min(self.z_max)
+            } else {
+                self.z_min
+            },
         ]
     }
 
@@ -290,6 +398,12 @@ impl ValleyWorld {
             }
             for collider in extra {
                 (px, pz) = collider.resolve(px, pz, radius);
+            }
+            // A rampart can push against a room wall. Keep the valid starting
+            // point instead of clamping the player all the way to the gate.
+            if pos[1] < self.z_min && in_playable_area(pos[0], pos[1]) && !in_playable_area(px, pz)
+            {
+                return pos;
             }
             [px, pz] = self.clamp_to_bounds(px, pz);
         }
@@ -322,11 +436,14 @@ impl ValleyWorld {
         let step_dx = dx / steps as f32;
         let step_dz = dz / steps as f32;
         for _ in 0..steps {
-            cur = self.resolve_collision_with_extra(
-                [cur[0] + step_dx, cur[1] + step_dz],
-                radius,
-                extra,
-            );
+            let mut next = [cur[0] + step_dx, cur[1] + step_dz];
+            if !in_playable_area(next[0], cur[1]) {
+                next[0] = cur[0];
+            }
+            if !in_playable_area(next[0], next[1]) {
+                next[1] = cur[1].min(self.z_min);
+            }
+            cur = self.resolve_collision_with_extra(next, radius, extra);
         }
         cur
     }
@@ -341,6 +458,21 @@ impl ValleyWorld {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rampart_against_hall_wall_does_not_eject_player() {
+        let world = ValleyWorld::generate(ValleyWorld::DEFAULT_SEED);
+        let p = [10.9 * ValleyWorld::KEEP_SCALE, ValleyWorld::KEEP_Z];
+        let rampart = Collider::Circle {
+            x: 10. * ValleyWorld::KEEP_SCALE,
+            z: p[1],
+            radius: ValleyWorld::KEEP_SCALE,
+        };
+        assert_eq!(
+            world.resolve_collision_with_extra(p, PLAYER_RADIUS, &[rampart]),
+            p
+        );
+    }
 
     #[test]
     fn spawn_and_road_are_collision_free() {
@@ -369,7 +501,7 @@ mod tests {
     #[test]
     fn houses_block_and_slide_player() {
         let world = ValleyWorld::generate(ValleyWorld::DEFAULT_SEED);
-        let house = &world.cottages[0];
+        let house = world.cottages.iter().find(|c| !c.is_public()).unwrap();
         let [_, hz] = house.style.footprint_half_extents();
 
         // Pushing into the center of a house must eject the player outside its wall.
@@ -381,15 +513,19 @@ mod tests {
         );
 
         // Moving diagonally into a house wall should slide along the wall instead of tunneling.
-        let start = [house.x, house.z + 6.0 * house.scale];
-        let target = [house.x + 1.5, house.z];
+        let (s, c) = house.yaw.sin_cos();
+        let start = [
+            house.x + s * (hz * house.scale + 1.),
+            house.z + c * (hz * house.scale + 1.),
+        ];
+        let target = [house.x + c * 1.5, house.z - s * 1.5];
         let moved = world.move_with_collision(start, target, PLAYER_RADIUS);
         assert!(
-            moved[0] > start[0] + 0.5,
+            house.local_xz(moved[0], moved[1])[0] > 0.5,
             "expected lateral slide along wall"
         );
         assert!(
-            moved[1] >= house.z + hz * house.scale,
+            house.local_xz(moved[0], moved[1])[1] >= hz,
             "player tunneled past south wall: {moved:?}"
         );
     }

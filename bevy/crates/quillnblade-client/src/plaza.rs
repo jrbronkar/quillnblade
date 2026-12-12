@@ -89,7 +89,11 @@ pub fn meadow(patch: f32, road_d: f32) -> [f32; 3] {
 /// climb: none by the square, fully pale up the slope, so from the lookout the
 /// road reads as a light line winding down to the roofs.
 pub fn crest_pale(z: f32) -> f32 {
-    smoothstep(ValleyWorld::TOWN_CENTER_Z + 26., ValleyWorld::TOWN_CENTER_Z + 50., z)
+    smoothstep(
+        ValleyWorld::TOWN_CENTER_Z + 26.,
+        ValleyWorld::TOWN_CENTER_Z + 50.,
+        z,
+    )
 }
 
 /// Linear colour and blend weight of the packed-earth road, or `None` off it.
@@ -116,7 +120,7 @@ fn segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
 /// Signed distance outside a cottage footprint (negative inside), in world units.
 fn footprint(p: Vec2, c: &CottagePlacement) -> f32 {
     let [hx, hz] = c.style.footprint_half_extents();
-    let d = (p - Vec2::new(c.x, c.z)).abs() - Vec2::new(hx, hz) * c.scale;
+    let d = (Vec2::from_array(c.local_xz(p.x, p.y)).abs() - Vec2::new(hx, hz)) * c.scale;
     d.max(Vec2::ZERO).length() + d.x.max(d.y).min(0.)
 }
 
@@ -135,9 +139,10 @@ impl Wear {
                 continue;
             }
             let [_, hz] = c.style.footprint_half_extents();
-            let door = Vec2::new(c.x, c.z + hz * c.scale + 0.55);
+            let facing = Vec2::new(c.yaw.sin(), c.yaw.cos());
+            let door = Vec2::new(c.x, c.z) + facing * (hz * c.scale + 0.55);
             // A short stoop, then a desire line bending toward the well.
-            let step = door + Vec2::new(0., 1.6);
+            let step = door + facing * 1.6;
             lanes.push((door, step, 0.95));
             let target = well + (step - well).normalize() * 2.6;
             lanes.push((step, target, 0.75));
@@ -206,13 +211,10 @@ impl<'a> Painter<'a> {
                 continue;
             }
             let [_, hz] = c.style.footprint_half_extents();
-            let front = c.z + hz * c.scale;
-            let strength = if c.style == quillnblade_core::CottageStyle::Tavern {
-                1.
-            } else {
-                0.5
-            };
-            pools.push((Vec2::new(c.x, front + 1.1), strength));
+            let front =
+                Vec2::new(c.x, c.z) + Vec2::new(c.yaw.sin(), c.yaw.cos()) * (hz * c.scale + 1.1);
+            let strength = if c.is_public() { 1. } else { 0.5 };
+            pools.push((front, strength));
         }
         let mut painter = Self {
             world,

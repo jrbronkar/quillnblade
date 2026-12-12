@@ -216,6 +216,9 @@ pub fn update_hollow_sentinel(
 
     combat.update_arena_flag(player_xz);
     combat.tick_timers(dt);
+    if !super::SENTINEL_ENABLED {
+        return;
+    }
 
     // Sync Shadow Pin Concentration ending cleanly
     let shadow_pinned = combat.resources.concentration.is_some();

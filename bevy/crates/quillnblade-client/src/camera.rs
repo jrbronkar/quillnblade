@@ -2,7 +2,7 @@ use bevy::input::mouse::MouseMotion;
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
-use quillnblade_core::{COMBAT_SWAP_COOLDOWN_SECS, PLAYER_RADIUS, Scope, ValleyWorld};
+use quillnblade_core::{COMBAT_SWAP_COOLDOWN_SECS, Scope, ValleyWorld};
 
 use crate::combat::state::{CombatState, Motion};
 use crate::traveler::Traveler;
@@ -126,6 +126,7 @@ impl Plugin for CameraRigPlugin {
                 handle_scope_toggle_and_cursor.run_if(gameplay_input),
                 update_player_movement.run_if(gameplay_input),
                 crate::baseline::run_route,
+                crate::interiors::cutaway,
                 update_local_traveler,
                 update_camera_dive_and_atmosphere,
                 update_window_title_hud,
@@ -229,6 +230,13 @@ pub(crate) fn update_player_movement(
         }
     }
 
+    // Keep the first-person camera beneath the low ceiling.
+    if let Some(limit) = crate::interiors::headroom(world, rig.pos) {
+        if rig.jump_offset > limit {
+            rig.jump_offset = limit;
+            rig.jump_vel = rig.jump_vel.min(0.);
+        }
+    }
     // 3. Look rotation in Blade View (mouse or Arrow keys / Q / E)
     let mut mouse_delta = Vec2::ZERO;
     for ev in mouse_motion.read() {
@@ -301,11 +309,10 @@ pub(crate) fn update_player_movement(
         let travel = distance(elapsed + dt) - distance(elapsed);
         let steps = (travel / 0.25).ceil() as usize;
         for _ in 0..steps {
-            let end = rig.pos + direction * (travel / steps as f32);
-            let next = world.move_with_collision_with_extra(
-                [rig.pos.x, rig.pos.z],
-                [end.x, end.z],
-                PLAYER_RADIUS,
+            let next = crate::interiors::walk(
+                world,
+                rig.pos,
+                direction * (travel / steps as f32),
                 &combat.dynamic_colliders,
             );
             rig.pos.x = next[0];
@@ -326,13 +333,10 @@ pub(crate) fn update_player_movement(
             rig.yaw = lerp_angle(rig.yaw, (-mv.x).atan2(-mv.z), (8. * dt).min(1.));
         }
         let move_world = rig.heading() * mv;
-        let next = world.move_with_collision_with_extra(
-            [rig.pos.x, rig.pos.z],
-            [
-                rig.pos.x + move_world.x * speed * dt,
-                rig.pos.z + move_world.z * speed * dt,
-            ],
-            PLAYER_RADIUS,
+        let next = crate::interiors::walk(
+            world,
+            rig.pos,
+            move_world * speed * dt,
             &combat.dynamic_colliders,
         );
         rig.pos.x = next[0];
@@ -343,7 +347,11 @@ pub(crate) fn update_player_movement(
         rig.is_moving = false;
     }
 
-    rig.pos.y = ValleyWorld::terrain_height(rig.pos.x, rig.pos.z, world.seed);
+    rig.pos.y = if rig.pos.z < ValleyWorld::CITADEL_FORECOURT_Z {
+        ValleyWorld::CITADEL_PLATEAU_Y + crate::citadel::elevation(rig.pos.x, rig.pos.z)
+    } else {
+        crate::interiors::ground(world, rig.pos)
+    };
 
     // 5. Evaluate reactive creeping corner ink-darkness (anomalies + Sentinel windup dread)
     let reading = world.darkness_pressure_at(rig.pos.x, rig.pos.z);
@@ -393,6 +401,7 @@ fn update_local_traveler(
 pub(crate) fn update_camera_dive_and_atmosphere(
     rig: Res<PlayerRig>,
     combat: Res<CombatState>,
+    mut shell: Query<&mut Visibility, With<crate::citadel::Shell>>,
     mut ambient: ResMut<AmbientLight>,
     mut cam_q: Query<
         (
@@ -411,6 +420,14 @@ pub(crate) fn update_camera_dive_and_atmosphere(
     let s = rig.eased_dive();
 
     let (view, fov) = rig.view();
+    let inside = rig.pos.z < ValleyWorld::CITADEL_FORECOURT_Z;
+    for mut visibility in &mut shell {
+        *visibility = if inside && rig.dive_t < 0.94 {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
+    }
     if let Ok((mut tf, mut proj, mut camera, mut fog)) = cam_q.single_mut() {
         *tf = view;
         if let Motion::Roll { direction, .. } = combat.motion {
@@ -451,7 +468,13 @@ pub(crate) fn update_camera_dive_and_atmosphere(
     let blade_ambient = Vec3::new(0.68, 0.71, 0.86);
     let amb = quill_ambient.lerp(blade_ambient, s);
     ambient.color = Color::srgb(amb.x, amb.y, amb.z);
-    ambient.brightness = 920.0 - 340.0 * s;
+    // Subtle eye adaptation on the approach and inside the keep; the crypt stays dim.
+    let threshold = smooth((ValleyWorld::ASCENT_FOOT_Z + 15. - rig.pos.z) / 18.);
+    let keep = smooth((ValleyWorld::KEEP_Z + 50. - rig.pos.z) / 12.);
+    let underground =
+        keep * smooth((ValleyWorld::CITADEL_PLATEAU_Y + ValleyWorld::KEEP_RISE - rig.pos.y) / 9.);
+    let moon = threshold * s * (0.45 + 0.55 * keep - 0.75 * underground);
+    ambient.brightness = 920.0 - 340.0 * s + 420.0 * moon;
 
     if let Ok((mut sun, mut sun_tf)) = key_light_q.single_mut() {
         // ZERO directional shading & ZERO cast shadows in 2D Quill View — pure flat 2D Stardew/Pokemon look!

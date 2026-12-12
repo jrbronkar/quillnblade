@@ -23,7 +23,7 @@ impl Plugin for VillagePlugin {
 }
 
 struct Neighbor {
-    role: Role,
+    role: Option<Role>,
     name: &'static str,
     job: &'static str,
     start: Vec2,
@@ -35,9 +35,9 @@ struct Neighbor {
 }
 
 // Coordinates are relative to the well. Keep the center lane and inn door open.
-const NEIGHBORS: [Neighbor; 4] = [
+const NEIGHBORS: [Neighbor; 5] = [
     Neighbor {
-        role: Role::Bram,
+        role: Some(Role::Bram),
         name: "Bram",
         job: "Baker",
         start: Vec2::new(-5.95, 5.8),
@@ -52,7 +52,7 @@ const NEIGHBORS: [Neighbor; 4] = [
         again: "Still warm. Here, take the heel for the road.",
     },
     Neighbor {
-        role: Role::Tern,
+        role: Some(Role::Tern),
         name: "Tern",
         job: "Courier",
         start: Vec2::new(-9.1, -1.85),
@@ -67,7 +67,7 @@ const NEIGHBORS: [Neighbor; 4] = [
         again: "If you see Bram, tell him the loaf made it.",
     },
     Neighbor {
-        role: Role::Sable,
+        role: Some(Role::Sable),
         name: "Sable",
         job: "Watchkeeper",
         start: Vec2::new(2.52, 0.45),
@@ -82,7 +82,7 @@ const NEIGHBORS: [Neighbor; 4] = [
         again: "The rope creaks twice when the wind dies. I only pull it once.",
     },
     Neighbor {
-        role: Role::Mira,
+        role: Some(Role::Mira),
         name: "Mira",
         job: "Herbalist",
         start: Vec2::new(5.6, 6.),
@@ -95,6 +95,21 @@ const NEIGHBORS: [Neighbor; 4] = [
             "Sable says the old river runs under the well. I think it still sees the stars.",
         ],
         again: "Rub a leaf between your fingers. The scent stays till morning.",
+    },
+    Neighbor {
+        role: None,
+        name: "Nell",
+        job: "Innkeeper",
+        start: Vec2::new(-10.4, -10.05),
+        end: Vec2::new(-10.4, -10.05),
+        pause: 0.,
+        call: ["Mind the last stair.", "Come in by the fire."],
+        lines: [
+            "Two beds upstairs. Take the green quilt if you sleep light.",
+            "The red one faces the church. Every night the bell rings once, just before dawn.",
+            "I took the rope down last winter. Still rings.",
+        ],
+        again: "Stairs on your left as you come in. Leave the lamp burning.",
     },
 ];
 
@@ -114,6 +129,18 @@ pub fn spawn_residents(
     let card_mesh = meshes.add(Rectangle::default());
     let shadow = meshes.add(Rectangle::new(1.35, 0.76));
     for (index, n) in NEIGHBORS.iter().enumerate() {
+        let Some(role) = n.role else {
+            // Nell stays behind the counter. Her model belongs to the taproom layer.
+            commands.spawn((
+                Resident {
+                    index,
+                    elapsed: 0.,
+                    returning: false,
+                },
+                Transform::from_translation(ground(world, n.start)),
+            ));
+            continue;
+        };
         let card = commands
             .spawn((
                 Mesh3d(card_mesh.clone()),
@@ -122,7 +149,7 @@ pub fn spawn_residents(
             ))
             .id();
         let mut actor = Traveler::new(card, None);
-        actor.role = n.role;
+        actor.role = role;
         actor.left = n.start.x > 0.;
         actor.yaw = if actor.left { 2.45 } else { -2.45 };
         commands
@@ -207,7 +234,7 @@ struct Conversation {
 
 impl Conversation {
     fn delivery(&self, index: usize) -> bool {
-        matches!(NEIGHBORS[index].role, Role::Bram) && self.heard[TERN]
+        matches!(NEIGHBORS[index].role, Some(Role::Bram)) && self.heard[TERN]
     }
 
     fn last(&self, index: usize) -> bool {
@@ -322,7 +349,7 @@ fn speak(
     world: Res<ValleyWorldRes>,
     window: Single<&Window, With<bevy::window::PrimaryWindow>>,
     camera: Single<(&Camera, &Transform), With<MainWorldCamera>>,
-    residents: Query<(&Resident, &Transform, &Traveler)>,
+    residents: Query<(&Resident, &Transform, Option<&Traveler>)>,
     bubble: Single<(&mut Node, &mut Visibility), With<Bubble>>,
     mut tail: Single<&mut Node, (With<Tail>, Without<Bubble>)>,
     mut text: Query<(&CopyLine, &mut Text, &mut Node), (Without<Tail>, Without<Bubble>)>,
@@ -340,9 +367,15 @@ fn speak(
     let size = window.size();
     let well = Vec2::from_array(world.0.town_center) - Vec2::Y;
     let mut targets = Vec::new();
+    let room = crate::interiors::room(&world.0, rig.pos);
     for (r, tf, person) in &residents {
+        if room != crate::interiors::room(&world.0, tf.translation) {
+            continue;
+        }
         let distance = rig.pos.xz().distance(tf.translation.xz());
-        if distance > 10. || !person.ready || crosses_well(rig.pos.xz(), tf.translation.xz(), well)
+        if distance > 10.
+            || person.is_some_and(|p| !p.ready)
+            || crosses_well(rig.pos.xz(), tf.translation.xz(), well)
         {
             continue;
         }
@@ -355,7 +388,7 @@ fn speak(
         }
         let head = project(2.95 - 0.88 * rig.eased_dive()).unwrap_or(center);
         let anchor = (Vec2::ONE + head.xy() * Vec2::new(1., -1.)) * size * 0.5;
-        targets.push((r.index, distance, anchor, person.walking));
+        targets.push((r.index, distance, anchor, person.is_some_and(|p| p.walking)));
     }
     targets.sort_by(|a, b| a.1.total_cmp(&b.1));
     let selected = if let Some(id) = chat.active {

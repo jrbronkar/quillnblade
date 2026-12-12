@@ -46,12 +46,16 @@ pub enum CottageStyle {
     ClayRoof,
     SlateRoof,
     Tavern,
+    Inn,
+    Church,
 }
 
 impl CottageStyle {
     /// Ground-floor `[width, wall_height, depth]` in unscaled world units.
     pub const fn wall_dimensions(self) -> [f32; 3] {
         match self {
+            Self::Inn => [9.6, 3.6, 8.4],
+            Self::Church => [7.2, 5.6, 9.6],
             Self::Tavern => [6.6, 2.7, 5.2],
             Self::ClayRoof | Self::SlateRoof => [5.0, 3.1, 4.6],
         }
@@ -372,7 +376,9 @@ impl ValleyWorld {
     /// Heightfield `y(x, z)` for Oakhaven's level town terrace, rolling valley floor,
     /// flanking pine ridges, the Citadel crag with its switchback road, and the mountain wall.
     pub fn terrain_height(x: f32, z: f32, seed: u64) -> f32 {
-        let town_d = Self::town_plaza_distance(x, z, seed);
+        let town_d = Self::town_plaza_distance(x, z, seed)
+            .min((x + 11.5).hypot(z - 92.) + 8.)
+            .min((x - 15.).hypot(z - 103.5) + 8.);
 
         // Flatten Oakhaven Town Square cleanly into a cozy elevated village terrace
         // so 2D pixel cottages, lanterns, and the stone well sit neatly like a classic RPG town!
@@ -553,24 +559,30 @@ impl ValleyWorld {
         road_points.push(end);
 
         // 3. Oakhaven Town Square cottages & tavern + valley hamlet cottages
-        // Notice cottages in Oakhaven face cleanly toward the town square (+Z / south toward camera)
-        // so both 2D pixel sprites AND 3D doorways align!
+        // Faces follow the square and its side lanes.
         let mut cottages = Vec::new();
         let town_buildings: &[(f32, f32, f32, f32, CottageStyle, bool)] = &[
-            // Oakhaven Tavern (northwest anchor of the town square!)
-            (-11.5, 92.0, 0.08, 1.25, CottageStyle::Tavern, true),
+            // The inn opens south toward the square.
+            (-11.5, 92.0, 0., 1., CottageStyle::Inn, true),
             // Apothecary / Quill-scribe cottage (northeast of square)
-            (11.5, 92.5, -0.08, 1.05, CottageStyle::SlateRoof, true),
+            (11.5, 92.5, -0.46, 1.05, CottageStyle::SlateRoof, true),
             // Western town cottages framing the plaza. Setbacks differ on each side
             // so the square reads as grown, not mirrored.
-            (-14.6, 101.4, 0.25, 1.0, CottageStyle::ClayRoof, true),
-            (-12.8, 113.8, 0.15, 0.96, CottageStyle::SlateRoof, true),
-            // Eastern town cottages framing the plaza
-            (15.3, 103.6, -0.3, 1.04, CottageStyle::ClayRoof, true),
-            (11.6, 112.6, -0.18, 0.92, CottageStyle::ClayRoof, true),
+            (-14.6, 101.4, 0.82, 1.0, CottageStyle::ClayRoof, true),
+            (-12.8, 113.8, 2.74, 0.96, CottageStyle::SlateRoof, true),
+            // The church opens west toward the well.
+            (
+                15.,
+                103.5,
+                -std::f32::consts::FRAC_PI_2,
+                1.,
+                CottageStyle::Church,
+                true,
+            ),
+            (11.6, 112.6, -2.53, 0.92, CottageStyle::ClayRoof, true),
             // Guardhouse cottages flanking the road just north of the gate
-            (-12.5, 76.0, 0.22, 0.94, CottageStyle::SlateRoof, true),
-            (12.5, 73.0, -0.28, 0.92, CottageStyle::ClayRoof, false),
+            (-12.5, 76.0, 1.23, 0.94, CottageStyle::SlateRoof, true),
+            (12.5, 73.0, -1.36, 0.92, CottageStyle::ClayRoof, false),
         ];
 
         for &(dx, cz, yaw, scale, style, lit) in town_buildings {
@@ -642,7 +654,7 @@ impl ValleyWorld {
             // Bram's oven backs onto his cottage; his errand runs between it and the square.
             (TownPropKind::BakeOven, -10.95, 101.1, 0.0),
             (TownPropKind::WoodPile, -18.2, 93.8, 0.0),
-            (TownPropKind::CrateStack, -16.7, 96.4, 0.2),
+            (TownPropKind::CrateStack, -17.9, 96.4, 0.2),
             (TownPropKind::HerbStall, 7.5, 95.7, -0.12),
             (TownPropKind::CrateStack, 14.0, 96.0, -0.3),
             (TownPropKind::HandCart, 16.4, 97.3, -0.42),

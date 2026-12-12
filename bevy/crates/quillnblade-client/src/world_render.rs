@@ -92,6 +92,7 @@ fn spawn_valley_world(
     ));
 
     // 2. Procedural pixel-tiled valley + Oakhaven cobblestone square + northern mountain massif
+    crate::citadel::milestones(&mut commands, &mut meshes, &mut materials, world.seed);
     let terrain_mesh = build_terrain_mesh(world);
     commands.spawn((
         Mesh3d(meshes.add(terrain_mesh)),
@@ -598,7 +599,7 @@ fn spawn_valley_world(
                 );
             }
             LandmarkKind::ColossalCitadel => {
-                spawn_colossal_citadel(&mut commands, &mut meshes, &mut materials, pos);
+                crate::citadel::spawn(&mut commands, &mut meshes, &mut materials, pos);
             }
             _ => {}
         }
@@ -917,167 +918,6 @@ fn spawn_watchpost(
         });
 }
 
-fn spawn_colossal_citadel(
-    commands: &mut Commands,
-    meshes: &mut ResMut<Assets<Mesh>>,
-    materials: &mut ResMut<Assets<StandardMaterial>>,
-    pos: Vec3,
-) {
-    // Crisp dark-slate Gothic castle silhouette (fog_enabled: false so it towers dramatically above valley mist!)
-    let citadel_stone = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.15, 0.16, 0.25),
-        emissive: LinearRgba::new(0.03, 0.035, 0.065, 1.0),
-        perceptual_roughness: 0.88,
-        fog_enabled: false,
-        ..default()
-    });
-    let citadel_spire = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.09, 0.10, 0.17),
-        emissive: LinearRgba::new(0.015, 0.02, 0.04, 1.0),
-        perceptual_roughness: 0.85,
-        fog_enabled: false,
-        ..default()
-    });
-    // Fog-piercing warm amber cathedral & tower windows visible across the entire valley!
-    let citadel_window = materials.add(StandardMaterial {
-        base_color: Color::srgb(1.0, 0.86, 0.48),
-        emissive: LinearRgba::new(7.5, 4.4, 1.25, 1.0),
-        unlit: true,
-        fog_enabled: false,
-        ..default()
-    });
-    // Luminous moonlit storm-cloud backdrop behind the Citadel peak (creates unmistakable concept-art contrast!)
-    let sky_glow_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.62, 0.63, 0.74),
-        emissive: LinearRgba::new(0.45, 0.46, 0.60, 1.0),
-        unlit: true,
-        fog_enabled: false,
-        ..default()
-    });
-    let corruption_ring_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.68, 0.18, 0.34),
-        emissive: LinearRgba::new(3.2, 0.5, 0.95, 1.0),
-        unlit: true,
-        fog_enabled: false,
-        ..default()
-    });
-
-    commands
-        .spawn((
-            Transform::from_translation(pos),
-            Visibility::Visible,
-            ScopeTagged(ScopeVisibility::Shared),
-        ))
-        .with_children(|p| {
-            // Soft luminous cloud-moon disc high behind the Citadel spires so the silhouette cuts razor-sharp!
-            p.spawn((
-                Mesh3d(meshes.add(Sphere::new(95.0))),
-                MeshMaterial3d(sky_glow_mat),
-                Transform::from_xyz(-8.0, 145.0, -95.0).with_scale(Vec3::new(1.4, 1.05, 0.25)),
-            ));
-
-            // Massive lower bastion & terraced ramparts clinging to the mountain peak
-            p.spawn((
-                Mesh3d(meshes.add(Cuboid::new(84.0, 48.0, 56.0))),
-                MeshMaterial3d(citadel_stone.clone()),
-                Transform::from_xyz(0.0, 14.0, 0.0),
-            ));
-            p.spawn((
-                Mesh3d(meshes.add(Cuboid::new(54.0, 66.0, 44.0))),
-                MeshMaterial3d(citadel_stone.clone()),
-                Transform::from_xyz(-4.0, 50.0, -2.0),
-            ));
-
-            // COLOSSAL CENTRAL CATHEDRAL KEEP + NEEDLE SPIRE
-            p.spawn((
-                Mesh3d(meshes.add(Cylinder::new(15.5, 108.0))),
-                MeshMaterial3d(citadel_stone.clone()),
-                Transform::from_xyz(-3.0, 96.0, 0.0),
-            ));
-            p.spawn((
-                Mesh3d(meshes.add(Cone::new(18.0, 68.0))),
-                MeshMaterial3d(citadel_spire.clone()),
-                Transform::from_xyz(-3.0, 180.0, 0.0),
-            ));
-            p.spawn((
-                Mesh3d(meshes.add(Cone::new(3.8, 32.0))),
-                MeshMaterial3d(citadel_spire.clone()),
-                Transform::from_xyz(-3.0, 220.0, 0.0),
-            ));
-
-            // Asymmetric cluster of Gothic flanking towers & spires
-            let towers: &[(f32, f32, f32, f32, f32)] = &[
-                (26.0, 12.0, 10.0, 84.0, 48.0),
-                (-28.0, 10.0, 10.5, 76.0, 44.0),
-                (40.0, -6.0, 8.2, 60.0, 36.0),
-                (-42.0, -6.0, 8.8, 64.0, 34.0),
-                (14.0, -18.0, 9.2, 96.0, 50.0),
-                (-18.0, -18.0, 9.4, 90.0, 48.0),
-            ];
-            for &(tx, tz, tr, sh, sph) in towers {
-                p.spawn((
-                    Mesh3d(meshes.add(Cylinder::new(tr, sh))),
-                    MeshMaterial3d(citadel_stone.clone()),
-                    Transform::from_xyz(tx, 20.0 + sh * 0.5, tz),
-                ));
-                p.spawn((
-                    Mesh3d(meshes.add(Cone::new(tr * 1.18, sph))),
-                    MeshMaterial3d(citadel_spire.clone()),
-                    Transform::from_xyz(tx, 20.0 + sh + sph * 0.5, tz),
-                ));
-            }
-
-            // Bold illuminated amber cathedral windows & rose window shining across the valley!
-            let win_mesh = meshes.add(Cuboid::new(2.6, 5.8, 0.8));
-            let rose_win = meshes.add(Sphere::new(4.2));
-            p.spawn((
-                Mesh3d(rose_win),
-                MeshMaterial3d(citadel_window.clone()),
-                Transform::from_xyz(-3.0, 84.0, 15.8).with_scale(Vec3::new(1.0, 1.2, 0.3)),
-            ));
-            let win_coords: &[(f32, f32, f32)] = &[
-                (-3.0, 126.0, 15.8),
-                (-3.0, 106.0, 15.8),
-                (-3.0, 62.0, 22.5),
-                (26.0, 88.0, 22.4),
-                (26.0, 64.0, 22.4),
-                (-28.0, 76.0, 20.8),
-                (-28.0, 54.0, 20.8),
-                (-12.0, 54.0, 22.5),
-                (10.0, 48.0, 22.5),
-                (22.0, 28.0, 28.6),
-                (-22.0, 26.0, 28.6),
-                (0.0, 26.0, 28.6),
-            ];
-            for &(wx, wy, wz) in win_coords {
-                p.spawn((
-                    Mesh3d(win_mesh.clone()),
-                    MeshMaterial3d(citadel_window.clone()),
-                    Transform::from_xyz(wx, wy, wz),
-                ));
-            }
-        });
-
-    commands
-        .spawn((
-            Transform::from_translation(pos + Vec3::new(-3.0, 192.0, 0.0)),
-            Visibility::Hidden,
-            ScopeTagged(ScopeVisibility::BladeOnly),
-        ))
-        .with_children(|p| {
-            p.spawn((
-                Mesh3d(meshes.add(Torus::new(28.0, 30.8))),
-                MeshMaterial3d(corruption_ring_mat.clone()),
-                Transform::from_rotation(Quat::from_euler(EulerRot::XYZ, 0.25, 0.0, 0.18)),
-            ));
-            p.spawn((
-                Mesh3d(meshes.add(Torus::new(42.0, 44.0))),
-                MeshMaterial3d(corruption_ring_mat),
-                Transform::from_rotation(Quat::from_euler(EulerRot::XYZ, -0.32, 0.2, -0.14)),
-            ));
-        });
-}
-
 fn spawn_blade_anomalies(
     commands: &mut Commands,
     world: &ValleyWorld,
@@ -1335,9 +1175,8 @@ fn animate_anomalies(
 /// Builds the procedural vertex-colored terrain mesh featuring Oakhaven's warm cobblestone town square,
 /// meadow tiles, winding valley road, pine slopes, and colossal northern mountain massif.
 fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
-    let nx: usize = 180;
-    let nz: usize = 230;
-    let x_min = -195.0_f32;
+    let nx: usize = 257;
+    let nz: usize = 324;
     let x_max = 195.0_f32;
     let z_min = -405.0_f32;
     let z_max = 150.0_f32;
@@ -1347,13 +1186,25 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
     let mut uvs = Vec::with_capacity(nx * nz);
     let mut colors = Vec::with_capacity(nx * nz);
 
-    let dx = (x_max - x_min) / (nx - 1) as f32;
-    let dz = (z_max - z_min) / (nz - 1) as f32;
+    // Spend the extra samples on the switchback banks and walking corridor.
+    // A single continuous grid keeps the joins watertight.
+    let axis = |i: usize, center: usize, bound: f32, dense: usize, step: f32| {
+        let offset = i as f32 - center as f32;
+        let d = offset.abs();
+        let half = dense as f32 * step;
+        offset.signum()
+            * (d.min(dense as f32) * step
+                + (d - dense as f32).max(0.) * (bound - half) / (center - dense) as f32)
+    };
 
     for iz in 0..nz {
-        let z = z_min + iz as f32 * dz;
+        let z = match iz {
+            0..=63 => z_min + iz as f32 * (-196. - z_min) / 64.,
+            64..=184 => -196. + (iz - 64) as f32,
+            _ => -76. + (iz - 184) as f32 * (z_max + 76.) / (nz - 185) as f32,
+        };
         for ix in 0..nx {
-            let x = x_min + ix as f32 * dx;
+            let x = axis(ix, 128, x_max, 76, 1.);
             let y = ValleyWorld::terrain_height(x, z, world.seed);
             positions.push([x, y, z]);
 
@@ -1371,7 +1222,7 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
             // Snap biome transitions cleanly onto a 2.0-unit 2D RPG tile grid (crisp Pokemon/Stardew edges!)
             let tile_x = (x * 0.5).round() * 2.0;
             let tile_z = (z * 0.5).round() * 2.0;
-            let road_d = ValleyWorld::road_distance(tile_x, tile_z, world.seed);
+            let road_d = ValleyWorld::road_distance(x, z, world.seed);
             let town_d = ValleyWorld::town_plaza_distance(tile_x, tile_z, world.seed);
             let patch = quillnblade_core::rng::fbm_2d(
                 tile_x * 0.055,
@@ -1407,12 +1258,21 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
             }
 
             // Crisp tile-snapped dirt/cobble valley road with clean darker curb edge
-            if road_d < 4.5 && z > -158.0 && z < 134.0 {
-                let curb = if road_d > 3.2 { 0.84 } else { 1.0 };
+            if road_d < ValleyWorld::ROAD_HALF_WIDTH && z < 134.0 {
+                let curb = if road_d > 3.5 { 0.70 } else { 1.0 };
                 let checker = (((tile_x * 0.5) as i32 + (tile_z * 0.5) as i32) & 1) as f32;
                 let road_col =
                     Vec3::new(0.62, 0.53, 0.38).lerp(Vec3::new(0.68, 0.59, 0.43), checker) * curb;
                 col = road_col;
+            }
+
+            let apron = ValleyWorld::citadel_forecourt_distance(x, z);
+            if apron < 10. {
+                col = if apron > 9. {
+                    Vec3::new(0.23, 0.22, 0.27)
+                } else {
+                    Vec3::new(0.49, 0.42, 0.37)
+                };
             }
 
             // Crisp tile-snapped Oakhaven cobblestone square with clean stone border!

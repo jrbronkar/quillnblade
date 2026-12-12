@@ -1,5 +1,6 @@
 mod baseline;
 mod camera;
+mod citadel;
 mod hearth;
 mod live;
 mod oakhaven;

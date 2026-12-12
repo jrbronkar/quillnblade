@@ -40,7 +40,7 @@ const NEIGHBORS: [Neighbor; 4] = [
         role: Role::Bram,
         name: "Bram",
         job: "Baker",
-        start: Vec2::new(-3.1, 5.8),
+        start: Vec2::new(-5.95, 5.8),
         end: Vec2::new(-8.8, 2.8),
         pause: 5.,
         call: ["Bread's out! Mind the crust.", "One loaf short. Again."],

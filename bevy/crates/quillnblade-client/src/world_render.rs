@@ -1278,7 +1278,6 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
             let tile_x = (x * 0.5).round() * 2.0;
             let tile_z = (z * 0.5).round() * 2.0;
             let road_d = ValleyWorld::road_distance(x, z, world.seed);
-            let town_d = ValleyWorld::town_plaza_distance(tile_x, tile_z, world.seed);
             let patch = quillnblade_core::rng::fbm_2d(
                 tile_x * 0.055,
                 tile_z * 0.055,
@@ -1287,18 +1286,7 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
             );
             let slope = 1.0 - n.y.clamp(0.0, 1.0);
 
-            // Clean Stardew/Pokemon emerald meadow palette (two crisp grass tones instead of blurry noise)
-            let grass_bright = Vec3::new(0.15, 0.32, 0.18);
-            let grass_deep = Vec3::new(0.10, 0.21, 0.16);
-            let mut col = if patch > 0.52 {
-                grass_bright
-            } else {
-                grass_deep
-            };
-
-            let forest_t = ((road_d - 20.0) / 36.0).clamp(0.0, 1.0);
-            let forest_col = Vec3::new(0.13, 0.25, 0.15);
-            col = col.lerp(forest_col, forest_t * 0.72);
+            let mut col = Vec3::from_array(crate::plaza::meadow(patch, road_d));
 
             let rock_t =
                 (((y - 34.0) / 38.0).clamp(0.0, 1.0)).max((slope * 2.8 - 0.35).clamp(0.0, 1.0));
@@ -1312,13 +1300,14 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
                 col = col.lerp(Vec3::new(0.46, 0.50, 0.60), frost);
             }
 
-            // Crisp tile-snapped dirt/cobble valley road with clean darker curb edge
-            if road_d < ValleyWorld::ROAD_HALF_WIDTH && z < 134.0 {
-                let curb = if road_d > 3.5 { 0.70 } else { 1.0 };
-                let checker = (((tile_x * 0.5) as i32 + (tile_z * 0.5) as i32) & 1) as f32;
-                let road_col =
-                    Vec3::new(0.62, 0.53, 0.38).lerp(Vec3::new(0.68, 0.59, 0.43), checker) * curb;
-                col = road_col;
+            // Packed-earth valley road: a worn lighter crown between darker
+            // verges that blend into the grass. Oakhaven's painted square
+            // (`plaza.rs`) converges on these same colours at its edge.
+            if z < 134.0 {
+                let road_col = crate::plaza::earth_road(road_d, patch);
+                if let Some((road_col, weight)) = road_col {
+                    col = col.lerp(Vec3::from_array(road_col), weight);
+                }
             }
 
             let apron = ValleyWorld::citadel_forecourt_distance(x, z);
@@ -1330,23 +1319,7 @@ fn build_terrain_mesh(world: &ValleyWorld) -> Mesh {
                 };
             }
 
-            // Crisp tile-snapped Oakhaven cobblestone square with clean stone border!
-            if town_d < 13.8 {
-                let border = if town_d > 12.2 { 0.78 } else { 1.0 };
-                let checker = (((tile_x * 0.5) as i32 + (tile_z * 0.5) as i32) & 1) as f32;
-                let cobble_col =
-                    Vec3::new(0.43, 0.37, 0.37).lerp(Vec3::new(0.49, 0.44, 0.4), checker) * border;
-                let lane = (1. - road_d / 4.5).clamp(0., 1.);
-                col = cobble_col.lerp(Vec3::new(0.63, 0.49, 0.34), lane * 0.75);
-                // Contact wash under walls, visible even in flat map lighting.
-                for house in &world.cottages {
-                    let local = Vec2::new(x - house.x, z - house.z).abs() / house.scale;
-                    let footprint = Vec2::from_array(house.style.footprint_half_extents());
-                    let edge = (local - footprint).max(Vec2::ZERO).length();
-                    col *= 0.49 + 0.51 * (edge / 2.3).min(1.);
-                }
-            }
-
+            // Oakhaven's square is painted over this by `plaza.rs`.
             colors.push([col.x, col.y, col.z, 1.0]);
         }
     }

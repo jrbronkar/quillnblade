@@ -69,6 +69,32 @@ fn linear_to_srgb(c: f32) -> f32 {
     }
 }
 
+/// Linear terrain colour of the valley meadow, shared with `world_render` so
+/// the square's edge matches the ground it fades into. `patch` is the seeded
+/// two-unit tile noise and `road_d` the distance to the road.
+pub fn meadow(patch: f32, road_d: f32) -> [f32; 3] {
+    let grass = if patch > 0.52 {
+        [0.15, 0.32, 0.18]
+    } else {
+        [0.10, 0.21, 0.16]
+    };
+    let forest_t = ((road_d - 20.0) / 36.0).clamp(0.0, 1.0) * 0.72;
+    mix(grass, [0.13, 0.25, 0.15], forest_t)
+}
+
+/// Linear colour and blend weight of the packed-earth road, or `None` off it.
+/// A lighter worn crown, darker verges, then grass.
+pub fn earth_road(road_d: f32, patch: f32) -> Option<([f32; 3], f32)> {
+    if road_d > 5.4 {
+        return None;
+    }
+    let crown = [0.295, 0.207, 0.129];
+    let verge = [0.178, 0.122, 0.078];
+    let mut col = mix(verge, crown, 1. - smoothstep(0.6, 3.2, road_d));
+    col = scale(col, 0.95 + 0.1 * patch);
+    Some((col, 1. - smoothstep(3.7, 5.3, road_d)))
+}
+
 /// Distance from `p` to segment `a`–`b`.
 fn segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
     let ab = b - a;
@@ -130,6 +156,14 @@ struct Painter<'a> {
     lamps: Vec<Vec2>,
     pools: Vec<(Vec2, f32)>,
     shadows: Vec<(Vec2, Vec2)>,
+    /// Terrain vertex colours under the painted area, `[row][column]`.
+    vertices: Vec<Vec<Rgb>>,
+}
+
+/// Row spacing of the terrain mesh over the town (see `build_terrain_mesh`).
+const ROW: f32 = (150. + 76.) / (324 - 185) as f32;
+fn row_of(z: f32) -> f32 {
+    (z + 76.) / ROW
 }
 
 impl<'a> Painter<'a> {
@@ -169,7 +203,7 @@ impl<'a> Painter<'a> {
             };
             pools.push((Vec2::new(c.x, front + 1.1), strength));
         }
-        Self {
+        let mut painter = Self {
             world,
             seed: world.seed,
             wear: Wear::new(world),
@@ -178,33 +212,50 @@ impl<'a> Painter<'a> {
             lamps,
             pools,
             shadows,
-        }
-    }
-
-    /// Terrain vertex colour as `world_render` paints the meadow, so the dithered edge vanishes.
-    fn meadow(&self, p: Vec2) -> Rgb {
-        let tile = (p * 0.5).round() * 2.;
-        let patch = fbm_2d(tile.x * 0.055, tile.y * 0.055, self.seed ^ 0x55AA_1234, 3);
-        let lin = if patch > 0.52 {
-            [0.15, 0.32, 0.18]
-        } else {
-            [0.10, 0.21, 0.16]
+            vertices: Vec::new(),
         };
-        // Terrain detail texture averages ~0.86 in linear light.
-        lin.map(|c| linear_to_srgb(c * 0.86))
+        let rows = row_of(Z0).floor() as i32..=row_of(Z1).floor() as i32 + 1;
+        painter.vertices = rows
+            .map(|k| {
+                let z = -76. + k as f32 * ROW;
+                (X0 as i32 - 1..=X1 as i32 + 1)
+                    .map(|x| painter.terrain_vertex(x as f32, z))
+                    .collect()
+            })
+            .collect();
+        painter
     }
 
-    /// The terrain's own colour here (meadow or valley road), for a seamless edge.
-    fn terrain(&self, p: Vec2) -> Rgb {
-        let road_d = ValleyWorld::road_distance(p.x, p.y, self.seed);
-        if road_d < ValleyWorld::ROAD_HALF_WIDTH && p.y < 134. {
-            let tile = (p * 0.5).round() * 2.;
-            let checker = (((tile.x * 0.5) as i32 + (tile.y * 0.5) as i32) & 1) as f32;
-            let curb = if road_d > 3.5 { 0.7 } else { 1. };
-            let lin = mix([0.62, 0.53, 0.38], [0.68, 0.59, 0.43], checker);
-            return lin.map(|c| linear_to_srgb(c * curb * 0.86));
+    /// Linear terrain colour at one vertex of the terrain grid.
+    fn terrain_vertex(&self, x: f32, z: f32) -> Rgb {
+        let tile = (Vec2::new(x, z) * 0.5).round() * 2.;
+        let patch = fbm_2d(tile.x * 0.055, tile.y * 0.055, self.seed ^ 0x55AA_1234, 3);
+        let road_d = ValleyWorld::road_distance(x, z, self.seed);
+        let mut lin = meadow(patch, road_d);
+        if z < 134. {
+            if let Some((road, w)) = earth_road(road_d, patch) {
+                lin = mix(lin, road, w);
+            }
         }
-        self.meadow(p)
+        lin
+    }
+
+    /// The terrain's own colour here, interpolated across the terrain mesh's
+    /// vertex grid as the GPU does, so the dithered edge of the square vanishes.
+    fn terrain(&self, p: Vec2) -> Rgb {
+        let (fx, row) = (p.x.floor(), row_of(p.y));
+        let (k, fz) = (row.floor(), row - row.floor());
+        let r = (k - row_of(Z0).floor()) as usize;
+        let c = (fx - (X0 - 1.)) as usize;
+        let v = |r: usize, c: usize| self.vertices[r][c];
+        let t = p.x - fx;
+        let lin = mix(
+            mix(v(r, c), v(r, c + 1), t),
+            mix(v(r + 1, c), v(r + 1, c + 1), t),
+            fz,
+        );
+        // The terrain detail texture averages ~0.86 in linear light.
+        lin.map(|c| linear_to_srgb(c * 0.86))
     }
 
     /// How much of the square is paved here: 1 inside, 0 in the meadow.
@@ -212,7 +263,11 @@ impl<'a> Painter<'a> {
         let [tx, tz] = self.world.town_center;
         let edge_noise = (fbm_2d(p.x * 0.21, p.y * 0.21, self.seed ^ 0x0C0B_B1E5, 3) - 0.5) * 3.4;
         let disc = 13.2 + edge_noise - (p - Vec2::new(tx, tz)).length();
-        let road = 3.3 + edge_noise * 0.4 - ValleyWorld::road_distance(p.x, p.y, self.seed);
+        // The road is cobbled through the town and its gate, then turns to earth.
+        let in_town = 1. - smoothstep(16., 23., (p - Vec2::new(tx, tz)).length());
+        let road = 3.3 + edge_noise * 0.4
+            - ValleyWorld::road_distance(p.x, p.y, self.seed)
+            - (1. - in_town) * 7.;
         let paved = disc.max(road);
         smoothstep(-2.0, 1.0, paved)
     }
@@ -222,7 +277,7 @@ impl<'a> Painter<'a> {
         let seed = self.seed;
         let wear = self.wear.at(p, seed);
         let paved = self.paved(p);
-        let grass = self.meadow(p);
+        let grass = self.terrain(p);
 
         // --- Base layers: meadow, packed earth, cobbles. ---
         let dirt_n = fbm_2d(p.x * 0.9, p.y * 0.9, seed ^ 0xD127, 2);
@@ -232,6 +287,12 @@ impl<'a> Painter<'a> {
         } else if hash(px, py, 8) > 0.96 {
             dirt = hex(0x54463b);
         }
+
+        // Beyond the town the road is the valley's packed earth, not the square's dirt band.
+        let [tx, tz] = self.world.town_center;
+        let outside = smoothstep(15., 21., (p - Vec2::new(tx, tz)).length());
+        let on_road = 1. - smoothstep(3.2, 5., ValleyWorld::road_distance(p.x, p.y, seed));
+        dirt = mix(dirt, self.terrain(p), outside * on_road);
 
         let cobble = self.cobble(px, py, p, wear, paved);
         let lost = cobble.is_none();
@@ -346,7 +407,6 @@ impl<'a> Painter<'a> {
         }
 
         // Dithered fade into the terrain beyond the painted square.
-        let [tx, tz] = self.world.town_center;
         let far = (p - Vec2::new(tx, tz)) / Vec2::new(X1 - 2.5, (Z1 - Z0) * 0.5 - 2.5);
         let fade = 1. - smoothstep(0.78, 1.0, far.length().max(far.x.abs().max(far.y.abs())));
         // Converge on the terrain's colour before the dither, so the seam disappears.

@@ -11,6 +11,23 @@ pub struct FirstPersonViewmodel;
 #[derive(Component)]
 pub struct TorchLight;
 
+/// The first-person rig is hidden in Quill. Keep its light in world space there.
+#[derive(Component)]
+struct QuillTorch;
+
+fn spawn_quill_torch(mut commands: Commands) {
+    commands.spawn((
+        QuillTorch,
+        PointLight {
+            color: Color::srgb(1., 0.68, 0.32),
+            intensity: 0.,
+            range: 8.,
+            shadows_enabled: false,
+            ..default()
+        },
+    ));
+}
+
 /// Animated outer & inner flame meshes on the player's off-hand torch.
 #[derive(Component)]
 pub struct TorchFlameMesh {
@@ -25,12 +42,22 @@ pub struct BladeHoldPivot;
 #[derive(Component)]
 pub struct TorchHoldPivot;
 
+fn position_quill_torch(rig: Res<PlayerRig>, mut torch: Single<&mut Transform, With<QuillTorch>>) {
+    torch.translation = rig.pos
+        + Vec3::Y * (2.7 + rig.jump_offset)
+        + Quat::from_rotation_y(rig.yaw) * Vec3::new(-0.55, 0., -0.85);
+}
+
 pub struct ViewmodelPlugin;
 
 impl Plugin for ViewmodelPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PostStartup, attach_viewmodel_to_camera)
-            .add_systems(Update, animate_viewmodel_and_torch);
+        app.add_systems(PostStartup, (attach_viewmodel_to_camera, spawn_quill_torch))
+            .add_systems(
+                PostUpdate,
+                (animate_viewmodel_and_torch, position_quill_torch)
+                    .before(TransformSystems::Propagate),
+            );
     }
 }
 
@@ -237,7 +264,7 @@ fn animate_viewmodel_and_torch(
     rig: Res<PlayerRig>,
     combat: Res<CombatState>,
     mut root_q: Query<(&mut Transform, &mut Visibility), With<FirstPersonViewmodel>>,
-    mut torch_light_q: Query<&mut PointLight, With<TorchLight>>,
+    mut lights: Query<(&mut PointLight, Has<QuillTorch>), Or<(With<TorchLight>, With<QuillTorch>)>>,
     mut flame_q: Query<
         (&TorchFlameMesh, &mut Transform),
         (
@@ -302,8 +329,13 @@ fn animate_viewmodel_and_torch(
         0.0
     };
 
-    if let Ok(mut light) = torch_light_q.single_mut() {
-        light.intensity = 95_000.0 * raise_smooth * flicker * (1.0 + torch_thrust * 1.4);
+    for (mut light, quill) in &mut lights {
+        if quill {
+            light.intensity = 520_000. * (1. - rig.handoff()) * flicker * (1. + 1.6 * torch_thrust);
+            light.range = 8. + 3. * torch_thrust;
+        } else {
+            light.intensity = 95_000.0 * raise_smooth * flicker * (1.0 + torch_thrust * 1.4);
+        }
     }
 
     for (flame, mut tf) in &mut flame_q {

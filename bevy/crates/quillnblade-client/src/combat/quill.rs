@@ -99,6 +99,7 @@ pub fn handle_quill_drawing_input(
         && combat.resources.spend_stamina(14.0)
     {
         combat.torch_cooldown = 0.75;
+        combat.torch_thrust_timer = combat.torch_thrust_duration;
         combat.combat_dread = 0.0;
         let py = ValleyWorld::terrain_height(player_xz[0], player_xz[1], world.seed);
         spawn_vfx(

@@ -1155,7 +1155,7 @@ fn update_depth_extrude_unfold(
     let unfold_ease = unfold * unfold * (3.0 - 2.0 * unfold);
 
     for mut light in &mut lantern_lights {
-        light.intensity = 48_000.0 * unfold_ease;
+        light.intensity = 156_000.0 - 108_000.0 * unfold_ease;
     }
 
     for (morph, mut tf) in &mut query {

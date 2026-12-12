@@ -445,13 +445,13 @@ pub(crate) fn update_camera_dive_and_atmosphere(
         };
     }
 
-    // Pure flat directionless 2D lighting in Quill View (ZERO 3D polygon normal gradients!)
+    // Cool fill leaves room for warm lanterns and the player torch in Quill.
     // Smoothly shifts to brooding moonlight + directional 3D shading + cast shadows in Blade View!
-    let quill_ambient = Vec3::new(1.0, 0.99, 0.96);
+    let quill_ambient = Vec3::new(0.86, 0.89, 1.0);
     let blade_ambient = Vec3::new(0.68, 0.71, 0.86);
     let amb = quill_ambient.lerp(blade_ambient, s);
     ambient.color = Color::srgb(amb.x, amb.y, amb.z);
-    ambient.brightness = 1_150.0 - 570.0 * s;
+    ambient.brightness = 920.0 - 340.0 * s;
 
     if let Ok((mut sun, mut sun_tf)) = key_light_q.single_mut() {
         // ZERO directional shading & ZERO cast shadows in 2D Quill View — pure flat 2D Stardew/Pokemon look!

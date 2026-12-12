@@ -4,6 +4,25 @@ Make a living illustrated storybook that players can step inside. Quill lets pla
 
 Use the village as the visual benchmark and the well as the gameplay benchmark. Prioritize a complete first minute before expanding the valley. Follow the locked decisions in [DESIGN.md](DESIGN.md), including solo viability and deferred combat.
 
+## Creative review index
+
+Use [ART_DIRECTION.md](ART_DIRECTION.md) alongside the task checklist. Find your task ID below and read the matching sections before implementation. Bring the relevant evidence to review. The twelve topics span five milestones, so one task can contribute to several topics.
+
+| Design topic | Task IDs | Evidence to bring |
+| --- | --- | --- |
+| [1. Illustrated dark fantasy](ART_DIRECTION.md#1-illustrated-dark-fantasy) | A0, A1 | Grayscale spawn shot and landmark recognition |
+| [2. One inhabited village](ART_DIRECTION.md#2-one-inhabited-village) | V1, V2, V4 | Bare and dressed square from three angles |
+| [3. The signature dive](ART_DIRECTION.md#3-the-signature-dive) | P3, P4, L3 | Continuous dive, reversal and held movement |
+| [4. One source for both scales](ART_DIRECTION.md#4-one-source-for-both-scales) | A1, A2, V2 | One material change visible in both outputs |
+| [5. Lighting that leads the eye](ART_DIRECTION.md#5-lighting-that-leads-the-eye) | L1, V2 | Torch on and off at the same exposure |
+| [6. Ground that records use](ART_DIRECTION.md#6-ground-that-records-use) | V3 | Seed repeat and moving ground inspection |
+| [7. A traveler with weight and personality](ART_DIRECTION.md#7-a-traveler-with-weight-and-personality) | P2, A2 | Boot contact and a remote turn |
+| [8. A world that moves at rest](ART_DIRECTION.md#8-a-world-that-moves-at-rest) | L2 | Thirty seconds at rest and frame-time comparison |
+| [9. Movement and interaction feel](ART_DIRECTION.md#9-movement-and-interaction-feel) | P1, P4 | Approach, stop and inspect with a crossing peer |
+| [10. A soundscape that changes scale](ART_DIRECTION.md#10-a-soundscape-that-changes-scale) | L3 | Blind listening, muted play and rapid reversal |
+| [11. Two ways to investigate one place](ART_DIRECTION.md#11-two-ways-to-investigate-one-place) | M1, M2 | Solo, paired, late join and reconnect observations |
+| [12. The illustrated journal interface](ART_DIRECTION.md#12-the-illustrated-journal-interface) | M3 | Keyboard-only onboarding and narrow-screen prompts |
+
 ## The first minute
 
 | Beat | What the player experiences | What to observe |

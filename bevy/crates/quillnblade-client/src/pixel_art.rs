@@ -796,3 +796,16 @@ fn draw_ground_shadow_oval() -> PixelCanvas {
     }
     c
 }
+
+/// Feathered sprite shared by chimney wisps and lantern halos.
+pub fn glow_mask() -> Image {
+    let mut c = PixelCanvas::new(32, 32);
+    for y in 0..32 {
+        for x in 0..32 {
+            let d = (x as f32 - 15.5).hypot(y as f32 - 15.5) / 16.;
+            let alpha = (1. - d).max(0.).powi(2);
+            c.set(x, y, [255, 255, 255, (alpha * 255.) as u8]);
+        }
+    }
+    c.into_image(false)
+}

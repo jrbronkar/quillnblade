@@ -333,7 +333,7 @@ fn update_local_traveler(
 
 /// Smoothly interpolates between a crisp, flat, virtually-orthographic 2D RPG camera (`t = 0.0`,
 /// zero cast shadows, clean rich pixel colors) and dark massive-scale first-person 3D (`t = 1.0`).
-fn update_camera_dive_and_atmosphere(
+pub(crate) fn update_camera_dive_and_atmosphere(
     rig: Res<PlayerRig>,
     mut ambient: ResMut<AmbientLight>,
     mut cam_q: Query<

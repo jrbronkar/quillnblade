@@ -57,6 +57,7 @@ impl Plugin for WorldRenderPlugin {
                 update_scope_visibility,
                 update_depth_extrude_unfold,
                 animate_anomalies,
+                crate::hearth::drift.after(crate::camera::update_camera_dive_and_atmosphere),
             ),
         );
     }
@@ -75,6 +76,7 @@ fn spawn_valley_world(
     let world = &world_res.0;
 
     // 0. Build all shared 16-bit pixel-art textures & side-profile hero frames
+    let hearth = crate::hearth::Hearth::new(&mut meshes, &mut images, &mut materials);
     let art = build_pixel_art_assets(&mut images, &mut materials);
 
     // 1. Directional sky light (starts at 0.0 lux in 2D Quill View for 100% flat Stardew/Pokemon lighting!)
@@ -122,41 +124,7 @@ fn spawn_valley_world(
         HeroGroundShadow,
     ));
 
-    // Residents use the same idle timeline and dive as remote travelers.
-    use crate::traveler::{Role, Traveler};
-    let portrait = meshes.add(Rectangle::default());
-    let shadow = meshes.add(Rectangle::new(1.55, 0.85));
-    for (role, dx, z, yaw) in [
-        (Role::Tern, -9.1, 97.15, -2.38),
-        (Role::Sable, 2.52, 99.45, 2.75),
-    ] {
-        let x = world.town_center[0] + dx;
-        let pos = Vec3::new(x, ValleyWorld::terrain_height(x, z, world.seed), z);
-        let card = commands
-            .spawn((
-                Mesh3d(portrait.clone()),
-                MeshMaterial3d(art.hero_frames[0].clone()),
-                Visibility::Hidden,
-            ))
-            .id();
-        let mut person = Traveler::new(card, None);
-        person.role = role;
-        person.yaw = yaw;
-        person.left = dx > 0.;
-        commands
-            .spawn((
-                person,
-                Transform::from_translation(pos),
-                Visibility::Inherited,
-            ))
-            .add_child(card);
-        commands.spawn((
-            Mesh3d(shadow.clone()),
-            MeshMaterial3d(art.hero_shadow.clone()),
-            Transform::from_translation(pos + Vec3::Y * 0.075)
-                .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
-        ));
-    }
+    crate::village::spawn_residents(&mut commands, &mut meshes, &art, world);
 
     // 4. Reusable pixel-textured architectural meshes (true gabled silhouettes!)
     // Standard cottage: width=5.0, wall_h=3.1, depth=4.6, roof_h=2.5
@@ -272,6 +240,7 @@ fn spawn_valley_world(
                     ));
                     // Twin stone masonry chimneys
                     for &cx in &[-2.1, 2.1] {
+                        hearth.chimney(p, Vec3::new(cx, 8., -0.6));
                         p.spawn((
                             Mesh3d(cot_chimney.clone()),
                             MeshMaterial3d(art.stone_masonry.clone()),
@@ -279,6 +248,9 @@ fn spawn_valley_world(
                         ));
                     }
                 } else {
+                    if c.lit_windows && (c.z - world.town_center[1]).abs() < 17. {
+                        hearth.chimney(p, Vec3::new(1.45, cot_h + 2.7, -0.4));
+                    }
                     // Standard half-timbered medieval cottage with true gabled shingled roof
                     spawn_textured_box_walls(
                         p,
@@ -412,6 +384,7 @@ fn spawn_valley_world(
                         },
                     ))
                     .with_children(|p| {
+                        hearth.lamp(p, prop.x);
                         let bed = if prop.z > world.town_center[1] {
                             &garden
                         } else {

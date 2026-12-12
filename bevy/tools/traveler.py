@@ -97,8 +97,10 @@ def portrait(mask, frame):
         return
     palette = dict(i="Ink", g="Brass", o="Ochre", a="Saffron", t="River",
                    d="Deep", l="Ivory", s="Skin", h="Hair", r="Vermilion",
-                   m="Silver", b="Slate", w="Claret")
+                   m="Silver", b="Slate", w="Claret", n="Linen", v="Moss")
     profiles = {
+        "bram":    [".......", "..nnnn.", ".nnnnnn", "..ohsss", "..hhsi.", "..hnhh."],
+        "mira":    ["..vv...", "..vvv..", ".voooo.", "vvvvvvv", "..hssi.", "..htt.."],
         "traveler": ["oo.....", ".oooo..", "..aooog", "..aoiii", "..aoi!i", "..dttt."],
         "sable":   [".rrr...", "r..bmm.", "...bmmm", "...bggg", "...bmsi", "...wrr."],
         "tern":    [".......", "..hh...", "..hhhh.", "..hhhs.", "..hhsi.", "..haoo."],

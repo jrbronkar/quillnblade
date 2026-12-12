@@ -9,7 +9,7 @@ FIXTURE = Path(__file__).resolve().parents[1] / "assets" / "characters"
 
 class TravelerContract(unittest.TestCase):
     def test_sprite_strip(self):
-        for name in ("traveler", "sable", "tern"):
+        for name in ("traveler", "sable", "tern", "bram", "mira"):
             with self.subTest(name=name):
                 self.check_strip((FIXTURE / f"{name}.png").read_bytes())
 
@@ -18,7 +18,7 @@ class TravelerContract(unittest.TestCase):
         self.assertEqual(struct.unpack_from(">IIBB", data, 16), (216, 22, 8, 6))
 
     def test_model_pose_timeline_and_palette(self):
-        for name in ("traveler", "sable", "tern"):
+        for name in ("traveler", "sable", "tern", "bram", "mira"):
             with self.subTest(name=name):
                 self.check_model((FIXTURE / f"{name}.glb").read_bytes())
 

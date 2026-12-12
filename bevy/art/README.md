@@ -51,15 +51,15 @@ holding its last key until the loop wraps. Changing scope leaves the clock runni
 
 ## Rook and the residents of Oakhaven
 
-See [the visual review](rook/README.md) for scale studies, the cast, the two scopes and motion. Rook uses the original traveler filenames. Tern and Sable are stationary residents with their own idle clocks. Each source also contains a walk. These are local scene characters and do not add network players.
+See [the visual review](rook/README.md) for scale studies, the cast, the two scopes and motion. Rook uses the original traveler filenames. [Tern, Sable, Bram and Mira](village/README.md) follow short routes and stop for conversations. Each has an idle and walk cycle. These are local scene characters and do not add network players.
 
 Open the corresponding Blender file and edit its named parts and transform keys. Keep the scene's `portrait` custom property. It selects a six-row pixel drawing in `portrait()` in the exporter. The remaining rows use the mesh rays. Preserve the named palette materials or update the drawing lookup when renaming them. The GLB bakes modifiers, including the lining of the cloak.
 
-To check all three from the Bevy directory, run the following in a shell with Nix flakes enabled.
+To check all five from the Bevy directory, run the following in a shell with Nix flakes enabled.
 
 ```sh
 set -e
-for actor in traveler sable tern; do
+for actor in traveler sable tern bram mira; do
     QNB_TRAVELER_SOURCE="$PWD/art/$actor.blend" QNB_TRAVELER_OUT="$PWD/target/$actor" \
         nix run .#blender -- --background --factory-startup --python-exit-code 1 --python tools/traveler.py
     for ext in png glb; do

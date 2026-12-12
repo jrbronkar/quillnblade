@@ -13,10 +13,12 @@ pub enum Role {
     Rook,
     Sable,
     Tern,
+    Bram,
+    Mira,
 }
 
 #[derive(Resource, Default)]
-struct Cast([TravelerAssets; 3]);
+struct Cast([TravelerAssets; 5]);
 const FPS: f32 = 10.0;
 const POSES: usize = 12;
 const CARD_SIZE: Vec3 = Vec3::new(2.25, 2.75, 1.0);
@@ -54,6 +56,8 @@ fn load_traveler(mut commands: Commands, assets: Res<AssetServer>) {
             "characters/traveler.glb",
             "characters/sable.glb",
             "characters/tern.glb",
+            "characters/bram.glb",
+            "characters/mira.glb",
         ]
         .map(|path| TravelerAssets {
             path,
@@ -166,6 +170,7 @@ pub struct Traveler {
     pub card: Entity,
     pub fallback: Option<Entity>,
     pub walking: bool,
+    pub ready: bool,
     pub left: bool,
     pub yaw: f32,
     model: Option<Entity>,
@@ -179,6 +184,7 @@ impl Traveler {
             card,
             fallback,
             walking: false,
+            ready: false,
             left: false,
             yaw: 0.,
             model: None,
@@ -285,6 +291,7 @@ fn render_travelers(
                 .map(|instance| (entity, instance))
         });
         let loaded_card = assets.frames.is_some();
+        traveler.ready = loaded_card && (rig.dive_t < 0.7 || instance.is_some());
         let card_weight = if instance.is_none() && !loaded_card {
             if companion {
                 f32::from(rig.dive_t < 0.64)
